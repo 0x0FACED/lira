@@ -198,6 +198,8 @@ class ReaderTextPresentation {
   final List<int> _displayToSource;
   final Set<int> _insertions;
   final TextSpan? _indentSpan;
+  final double? continuationWidth;
+  final int? maxLines;
 
   ReaderTextPresentation._(
     this.sourceText,
@@ -207,6 +209,8 @@ class ReaderTextPresentation {
     this._displayToSource,
     this._insertions,
     this._indentSpan,
+    this.continuationWidth,
+    this.maxLines,
   );
 
   factory ReaderTextPresentation({
@@ -214,6 +218,7 @@ class ReaderTextPresentation {
     List<int> hyphenationOffsets = const [],
     double firstLineIndent = 0,
     bool trailingHyphen = false,
+    double? continuationWidth,
     double? maxWidth,
     TextStyle? baseStyle,
     bool measureOpportunities = false,
@@ -223,6 +228,15 @@ class ReaderTextPresentation {
     final text =
         reuseCoordinates?.sourceText ??
         source.toPlainText(includeSemanticsLabels: false);
+    continuationWidth =
+        reuseCoordinates?.continuationWidth ?? continuationWidth;
+    if (text.endsWith('\n') ||
+        text.endsWith('\r') ||
+        text.endsWith('\u0085') ||
+        text.endsWith('\u2028') ||
+        text.endsWith('\u2029')) {
+      continuationWidth = null;
+    }
     final insertions =
         reuseCoordinates?._insertions ??
         selectedHyphens ??
@@ -267,17 +281,54 @@ class ReaderTextPresentation {
         }
       }
     }
+    final children = _readerDisplayChildren(
+      source,
+      insertions.toList()..sort(),
+      indentSpan,
+      trailingHyphen,
+      measureOpportunities,
+      baseStyle,
+    );
+    int? maxLines = reuseCoordinates?.maxLines;
+    if (continuationWidth != null) {
+      if (reuseCoordinates == null) {
+        final painter = TextPainter(
+          text: TextSpan(style: baseStyle, children: children),
+          textDirection: TextDirection.ltr,
+          textAlign: TextAlign.justify,
+          textScaler: TextScaler.noScaling,
+          textHeightBehavior: const TextHeightBehavior(),
+        )..layout(maxWidth: continuationWidth);
+        final lines = painter.computeLineMetrics();
+        if (lines.isNotEmpty) maxLines = lines.length;
+        painter.dispose();
+      }
+      if (maxLines != null) {
+        final needsBreak = trailingHyphen || !text.endsWith(' ');
+        if (reuseCoordinates == null) {
+          if (needsBreak) displayToSource.add(text.length);
+          displayToSource.add(text.length);
+        }
+        // Space already wraps and must stay trailing whitespace. Add a soft
+        // break only at a cut through a word or immediately after a hyphen.
+        if (needsBreak) {
+          children.add(
+            const TextSpan(
+              text: '\u200b',
+              semanticsLabel: '',
+              style: TextStyle(fontSize: 1, height: 1, letterSpacing: 0),
+            ),
+          );
+        }
+        // The invisible glyph must fit its own line. SkParagraph can keep an
+        // over-wide unbreakable run inline instead of wrapping.
+        children.add(_buildIndentSpan(continuationWidth * 0.999));
+      }
+    }
     final displaySpan = _MappedTextSpan(
       sourceToDisplay,
       displayToSource,
-      children: _readerDisplayChildren(
-        source,
-        insertions.toList()..sort(),
-        indentSpan,
-        trailingHyphen,
-        measureOpportunities,
-        baseStyle,
-      ),
+      children: children,
     );
     return ReaderTextPresentation._(
       text,
@@ -287,6 +338,8 @@ class ReaderTextPresentation {
       displayToSource,
       insertions,
       indentSpan,
+      continuationWidth,
+      maxLines,
     );
   }
 

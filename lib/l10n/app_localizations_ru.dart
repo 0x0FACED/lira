@@ -477,6 +477,21 @@ class AppLocalizationsRu extends AppLocalizations {
   String get readerTwoPageSpread => 'Разворот на 2 страницы';
 
   @override
+  String readerPageNumber(int page) {
+    return 'Стр. $page';
+  }
+
+  @override
+  String readerChapterPageNumber(int page) {
+    return 'Стр. $page в главе';
+  }
+
+  @override
+  String readerEstimatedPageNumber(int page) {
+    return 'Стр. ≈$page';
+  }
+
+  @override
   String get highlightSaved => 'Выделение сохранено';
 
   @override
@@ -704,6 +719,9 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get readerPageMargins => 'Отступы страницы';
+
+  @override
+  String get readerPageHeight => 'Высота страницы';
 
   @override
   String get readerBackground => 'Фон страницы';

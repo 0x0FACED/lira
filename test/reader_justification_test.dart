@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:epub_engine/epub_engine.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -171,5 +172,141 @@ void main() {
         }
       }
     }
+  }
+
+  for (final hyphenation in [false, true]) {
+    testWidgets(
+      'continued page edge is justified with hyphenation $hyphenation',
+      (tester) async {
+        final source =
+            'A quiet railway compartment held '
+            '${'extraordinary observations and familiar conversations. ' * 45}'
+            'The end.';
+        final book = ParsedEpub(
+          title: 'Continuation',
+          author: 'Lira',
+          chapters: [
+            EpubChapter(
+              title: 'Chapter',
+              fileName: 'chapter.xhtml',
+              htmlContent: '<p>$source</p><p>Final short paragraph.</p>',
+            ),
+          ],
+          toc: const [],
+          images: const {},
+        );
+        final key = GlobalKey<EpubNativeViewState>();
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 390,
+                height: 280,
+                child: EpubNativeView(
+                  key: key,
+                  epub: book,
+                  settings: ReaderSettings(
+                    readingMode: ReadingMode.horizontal,
+                    enableDualPageSpread: false,
+                    fontFamily: 'Lora',
+                    fontSize: 18,
+                    lineHeight: 1.5,
+                    textAlign: ReaderTextAlign.justify,
+                    hyphenation: hyphenation,
+                  ),
+                  theme: ThemeData.light(),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        RenderParagraph paragraph() => find
+            .byType(RichText)
+            .evaluate()
+            .map((element) => element.renderObject)
+            .whereType<RenderParagraph>()
+            .firstWhere(
+              (render) => render.text.toPlainText().contains('quiet railway'),
+            );
+        final continued = paragraph();
+        final painter = TextPainter(
+          text: continued.text,
+          textDirection: TextDirection.ltr,
+          textAlign: continued.textAlign,
+          maxLines: continued.maxLines,
+          textScaler: TextScaler.noScaling,
+        )..layout(maxWidth: continued.size.width);
+        expect(painter.computeLineMetrics().length, greaterThan(1));
+        expect(
+          painter.computeLineMetrics().last.width,
+          closeTo(continued.size.width, 0.1),
+        );
+        final display = continued.text.toPlainText(
+          includeSemanticsLabels: false,
+        );
+        final sourceEnd = readerSourceOffset(continued.text, display.length);
+        expect(sourceEnd, inExclusiveRange(0, source.length));
+        expect(
+          readerSourceOffset(
+            continued.text,
+            readerDisplayOffset(continued.text, sourceEnd),
+          ),
+          sourceEnd,
+        );
+        final lineRights = <double, double>{};
+        for (
+          var offset = 0;
+          offset < readerDisplayOffset(continued.text, sourceEnd);
+          offset++
+        ) {
+          if (display[offset].trim().isEmpty) continue;
+          for (final box in continued.getBoxesForSelection(
+            TextSelection(baseOffset: offset, extentOffset: offset + 1),
+          )) {
+            lineRights.update(
+              box.top,
+              (right) => math.max(right, box.right),
+              ifAbsent: () => box.right,
+            );
+          }
+        }
+        expect(
+          lineRights[lineRights.keys.reduce(math.max)],
+          closeTo(continued.size.width, 0.5),
+        );
+        painter.dispose();
+
+        key.currentState!.goToLocation(
+          EpubLocation.fromPosition(
+            chapterIndex: 0,
+            charOffset: source.length,
+            hasExactCharOffset: true,
+          ),
+        );
+        await tester.pumpAndSettle();
+        final ending = find
+            .byType(RichText)
+            .evaluate()
+            .map((element) => element.renderObject)
+            .whereType<RenderParagraph>()
+            .firstWhere(
+              (render) =>
+                  render.text.toPlainText().contains('Final short paragraph.'),
+            );
+        final endingPainter = TextPainter(
+          text: ending.text,
+          textDirection: TextDirection.ltr,
+          textAlign: ending.textAlign,
+          maxLines: ending.maxLines,
+        )..layout(maxWidth: ending.size.width);
+        expect(
+          endingPainter.computeLineMetrics().last.width,
+          lessThan(ending.size.width - 16),
+        );
+        endingPainter.dispose();
+      },
+    );
   }
 }

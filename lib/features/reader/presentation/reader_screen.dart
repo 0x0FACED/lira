@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
+import 'package:pdf_engine/pdf_engine.dart' show PdfReaderLocation;
 
 import '../../../core/formatters.dart';
 import '../../../core/theme/app_tokens.dart';
@@ -14,6 +15,7 @@ import '../../../core/widgets/app_components.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../books/domain/models/book_dto.dart';
 import '../../bookmarks/domain/models/bookmark_dto.dart';
+import '../../books/presentation/book_page_progress.dart' show bookPageProgress;
 import '../../bookmarks/domain/providers/bookmarks_provider.dart';
 import '../../highlights/domain/models/highlight_dto.dart';
 import '../../highlights/domain/providers/highlights_provider.dart';
@@ -63,6 +65,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   EdgeInsets? _androidBarInsets;
   final _currentChapter = ValueNotifier<TOCItem?>(null);
+  final _paginatedFolio = ValueNotifier<({int number, bool chapterRelative})?>(
+    null,
+  );
   final ValueNotifier<_ReaderProgressState> _progressNotifier = ValueNotifier(
     const _ReaderProgressState(fraction: 0),
   );
@@ -128,6 +133,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       _initialLocation = null;
       _didSeedProgressFromStorage = false;
       _currentChapter.value = null;
+      _paginatedFolio.value = null;
       _clearSelection();
       _showUi = false;
       _settingsOpen = false;
@@ -145,6 +151,14 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
           onPositionBeforeProgress: (location) {
             if (mounted && generation == _loadGeneration) {
               _recordReadingPosition(location);
+            }
+          },
+          onPaginatedPageChanged: (number, {required chapterRelative}) {
+            if (mounted && generation == _loadGeneration) {
+              _paginatedFolio.value = (
+                number: number,
+                chapterRelative: chapterRelative,
+              );
             }
           },
         );
@@ -241,6 +255,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     _engine?.dispose();
     _progressNotifier.dispose();
     _currentChapter.dispose();
+    _paginatedFolio.dispose();
     _selectionAnchor.dispose();
     super.dispose();
   }
@@ -615,6 +630,13 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
             final chapterStyle = chromeTheme.textTheme.bodySmall!.copyWith(
               color: chromeTheme.colorScheme.onSurfaceVariant,
             );
+            final folioStyle = chapterStyle.copyWith(
+              fontFeatures: const [FontFeature.tabularFigures()],
+            );
+            final hasFolio =
+                paginated ||
+                widget.book.format == 'pdf' ||
+                widget.book.pageCount > 0;
             final chapterExtent =
                 (MediaQuery.textScalerOf(
                           context,
@@ -630,7 +652,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                           : AppSpacing.xs);
             return Scaffold(
               key: _scaffoldKey,
-              backgroundColor: paginated
+              backgroundColor: hasFolio
                   ? chromeTheme.colorScheme.surface
                   : null,
               // The note dialog handles the keyboard; keep the book's pagination
@@ -649,6 +671,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                         delegate: _ReaderPageLayout(
                           reserveChrome: paginated,
                           chapterTop: chapterTop,
+                          footerBottomInset: math.max(
+                            nativeInsets.bottom,
+                            media.viewPadding.bottom,
+                          ),
                         ),
                         children: [
                           LayoutId(
@@ -702,6 +728,25 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                                       chapter: _currentChapter,
                                       style: chapterStyle,
                                       paper: chromeTheme.colorScheme.surface,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          if (hasFolio)
+                            LayoutId(
+                              id: _ReaderPageSlot.folio,
+                              child: SizedBox(
+                                height: chapterExtent,
+                                child: IgnorePointer(
+                                  child: ColoredBox(
+                                    color: chromeTheme.colorScheme.surface,
+                                    child: Center(
+                                      child: _buildFolio(
+                                        paginated: paginated,
+                                        visible: paginated || !chromeVisible,
+                                        style: folioStyle,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -896,6 +941,58 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
               : null;
         },
       ),
+    );
+  }
+
+  Widget _buildFolio({
+    required bool paginated,
+    required bool visible,
+    required TextStyle style,
+  }) {
+    if (!visible) return const SizedBox.shrink();
+    final l10n = AppLocalizations.of(context)!;
+    Widget label(String text, String semanticLabel) => Text(
+      text,
+      key: const ValueKey('reader-page-number'),
+      style: style,
+      semanticsLabel: semanticLabel,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+    if (paginated) {
+      return ValueListenableBuilder(
+        valueListenable: _paginatedFolio,
+        builder: (_, folio, _) {
+          if (folio == null) return const SizedBox.shrink();
+          final page = folio.number;
+          if (folio.chapterRelative) {
+            final text = l10n.readerChapterPageNumber(page);
+            return label(text, text);
+          }
+          return label('$page', l10n.readerPageNumber(page));
+        },
+      );
+    }
+    return ValueListenableBuilder(
+      valueListenable: _progressNotifier,
+      builder: (_, progress, _) {
+        final locator = progress.location?.locator;
+        if (locator == null) return const SizedBox.shrink();
+        if (widget.book.format == 'pdf') {
+          final page = PdfReaderLocation.tryParse(locator)?.pageNumber;
+          return page == null
+              ? const SizedBox.shrink()
+              : label('$page', l10n.readerPageNumber(page));
+        }
+        final page = bookPageProgress(
+          book: widget.book,
+          percentage: progress.fraction * 100,
+          location: locator,
+        )?.current;
+        return page == null
+            ? const SizedBox.shrink()
+            : label('≈$page', l10n.readerEstimatedPageNumber(page));
+      },
     );
   }
 
@@ -1552,13 +1649,18 @@ Color _readerInteractionInk(Set<WidgetState> states, Color ink) {
   return ink.withValues(alpha: alpha);
 }
 
-enum _ReaderPageSlot { book, chapter, topBar, bottomBar }
+enum _ReaderPageSlot { book, chapter, folio, topBar, bottomBar }
 
 class _ReaderPageLayout extends MultiChildLayoutDelegate {
-  _ReaderPageLayout({required this.reserveChrome, required this.chapterTop});
+  _ReaderPageLayout({
+    required this.reserveChrome,
+    required this.chapterTop,
+    required this.footerBottomInset,
+  });
 
   final bool reserveChrome;
   final double chapterTop;
+  final double footerBottomInset;
 
   @override
   void performLayout(Size size) {
@@ -1573,7 +1675,18 @@ class _ReaderPageLayout extends MultiChildLayoutDelegate {
     positionChild(_ReaderPageSlot.bottomBar, Offset(0, size.height - bottom));
 
     final bookTop = reserveChrome ? top : 0.0;
-    final bookBottom = reserveChrome ? size.height - bottom : size.height;
+    var bookBottom = reserveChrome ? size.height - bottom : size.height;
+    if (hasChild(_ReaderPageSlot.folio)) {
+      final footerEdge = reserveChrome
+          ? bookBottom
+          : size.height - footerBottomInset;
+      final folioHeight = layoutChild(
+        _ReaderPageSlot.folio,
+        fullWidth.copyWith(maxHeight: math.max(0.0, footerEdge - bookTop)),
+      ).height;
+      bookBottom = footerEdge - folioHeight;
+      positionChild(_ReaderPageSlot.folio, Offset(0, bookBottom));
+    }
     layoutChild(
       _ReaderPageSlot.book,
       BoxConstraints.tightFor(
@@ -1601,7 +1714,8 @@ class _ReaderPageLayout extends MultiChildLayoutDelegate {
   @override
   bool shouldRelayout(_ReaderPageLayout oldDelegate) =>
       reserveChrome != oldDelegate.reserveChrome ||
-      chapterTop != oldDelegate.chapterTop;
+      chapterTop != oldDelegate.chapterTop ||
+      footerBottomInset != oldDelegate.footerBottomInset;
 }
 
 class _ReaderChromeBar extends StatelessWidget {

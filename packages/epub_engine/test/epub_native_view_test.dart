@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' as ui;
 
@@ -3533,6 +3534,189 @@ void main() {
           );
         }
       }
+    },
+  );
+
+  testWidgets('deferred raster decode preserves a visible horizontal turn', (
+    tester,
+  ) async {
+    final bytes = (await tester.runAsync(() => _rasterBytes(16, 1)))!;
+    final decoded = Completer<ImageInfo>();
+    final provider = MemoryImage(bytes);
+    PaintingBinding.instance.imageCache.putIfAbsent(
+      provider,
+      () => OneFrameImageStreamCompleter(decoded.future),
+    );
+    addTearDown(() => PaintingBinding.instance.imageCache.evict(provider));
+    final book = _htmlBook(
+      [
+        for (var index = 0; index < 140; index++)
+          '<p>PAGE $index ${'Readable railway observations. ' * 14}</p>'
+              '<img src="../images/deferred.png"/>',
+      ].join(),
+      images: {'OEBPS/images/deferred.png': bytes},
+    );
+    final elements = XhtmlParser(
+      html: book.chapters.single.htmlContent,
+      images: book.images,
+      documentPath: book.chapters.single.fileName,
+      baseStyle: const TextStyle(fontSize: 18),
+    ).parse();
+    final target = elements.whereType<TextBlock>().firstWhere(
+      (block) => block.span.toPlainText().startsWith('PAGE 120 '),
+    );
+    EpubLocation? latest;
+    await tester.pumpWidget(
+      _frame(
+        EpubNativeView(
+          epub: book,
+          initialLocation: EpubLocation.fromPosition(
+            chapterIndex: 0,
+            charOffset: target.charStart,
+            hasExactCharOffset: true,
+          ),
+          settings: const ReaderSettings(
+            readingMode: ReadingMode.horizontal,
+            enableDualPageSpread: false,
+          ),
+          theme: ThemeData.light(),
+          onLocationChanged: (value, _) => latest = value,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final before = latest!;
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump(const Duration(milliseconds: 16));
+    final image = await tester.runAsync(() async {
+      final codec = await ui.instantiateImageCodec(bytes);
+      final frame = await codec.getNextFrame();
+      codec.dispose();
+      return frame.image;
+    });
+    decoded.complete(ImageInfo(image: image!));
+    for (var frame = 0; frame < 36; frame++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(
+        find.byType(CircularProgressIndicator),
+        findsNothing,
+        reason: 'Decode must not blank visible frame $frame',
+      );
+      expect(find.byType(RichText), findsWidgets);
+    }
+    await tester.pumpAndSettle();
+    expect(latest!.charOffset, greaterThan(before.charOffset));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'horizontal page height grows upward while preserving the passage',
+    (tester) async {
+      final book = _paginationBook();
+      final key = GlobalKey<EpubNativeViewState>();
+      var fraction = ReaderSettings.minPageHeightFraction;
+      EpubLocation? latest;
+      late StateSetter rebuild;
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setState) {
+            rebuild = setState;
+            return _frame(
+              EpubNativeView(
+                key: key,
+                epub: book,
+                initialLocation: _paginationLocation(book, 0, '[C0:060]'),
+                settings: ReaderSettings(
+                  readingMode: ReadingMode.horizontal,
+                  enableDualPageSpread: false,
+                  pageHeightFraction: fraction,
+                ),
+                theme: ThemeData.light(),
+                onLocationChanged: (value, _) => latest = value,
+              ),
+            );
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      Rect pageRect() => tester.getRect(find.byType(SingleChildScrollView));
+      final smaller = pageRect();
+      final location = latest!;
+      rebuild(() => fraction = ReaderSettings.maxPageHeightFraction);
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      await tester.pumpAndSettle();
+      final larger = pageRect();
+      expect(larger.bottom, closeTo(smaller.bottom, 0.1));
+      expect(larger.top, lessThan(smaller.top));
+      expect(larger.height, greaterThan(smaller.height));
+      expect(latest!.chapterIndex, location.chapterIndex);
+      expect(latest!.charOffset, location.charOffset);
+      expect(_renderedText(tester), contains('[C0:060]'));
+    },
+  );
+
+  testWidgets(
+    'page reports are post-layout and do not paginate earlier chapters',
+    (tester) async {
+      var precedingReads = 0;
+      final book = ParsedEpub(
+        title: 'Lazy page labels',
+        author: 'Lira',
+        chapters: [
+          _ObservedChapter(
+            title: 'Unvisited',
+            fileName: 'before.xhtml',
+            htmlContent: '<p>${'Unvisited preceding chapter. ' * 500}</p>',
+            onRead: () => precedingReads++,
+          ),
+          EpubChapter(
+            title: 'Current',
+            fileName: 'current.xhtml',
+            htmlContent: '<p>${'Current chapter text. ' * 300}</p>',
+          ),
+        ],
+        toc: const [],
+        images: const {},
+      );
+      final reports = <(int, bool)>[];
+      late StateSetter rebuild;
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setState) {
+            rebuild = setState;
+            return _frame(
+              MediaQuery(
+                data: const MediaQueryData(disableAnimations: true),
+                child: EpubNativeView(
+                  epub: book,
+                  initialLocation: EpubLocation.fromPosition(
+                    chapterIndex: 1,
+                    hasExactCharOffset: true,
+                  ),
+                  settings: const ReaderSettings(
+                    readingMode: ReadingMode.horizontal,
+                    enableDualPageSpread: false,
+                  ),
+                  theme: ThemeData.light(),
+                  onPaginatedPageChanged: (number, {required chapterRelative}) {
+                    rebuild(() => reports.add((number, chapterRelative)));
+                  },
+                ),
+              ),
+            );
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(reports, [(1, true)]);
+      expect(precedingReads, 0);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(reports, [(1, true), (2, true)]);
+      expect(precedingReads, 0);
+      expect(tester.takeException(), isNull);
     },
   );
 }

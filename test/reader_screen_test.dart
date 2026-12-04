@@ -816,6 +816,39 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
+  testWidgets('paged EPUB folio follows the visible page below the text', (
+    tester,
+  ) async {
+    await sharedPrefs.setString(
+      'reader_settings',
+      jsonEncode(
+        const ReaderSettings(
+          readingMode: ReadingMode.horizontal,
+          enableDualPageSpread: false,
+        ).toJson(),
+      ),
+    );
+    await _open(tester, readable);
+    final folio = find.byKey(const ValueKey('reader-page-number'));
+    final book = find.byType(EpubNativeView);
+    final readingArea = tester.getRect(book);
+    expect(tester.widget<Text>(folio).semanticsLabel, 'Page 1');
+    final bounds = tester.getRect(folio);
+    expect(bounds.top, greaterThanOrEqualTo(readingArea.bottom));
+    expect(bounds.center.dx, closeTo(readingArea.center.dx, 0.5));
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(folio).semanticsLabel, 'Page 2');
+    expect(tester.getRect(folio).center, bounds.center);
+    expect(tester.getRect(book), readingArea);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(folio).semanticsLabel, 'Page 1');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'bookmarks survive reopening and navigate separately from highlights',
     (tester) async {

@@ -81,6 +81,8 @@ Future<void> _select(
 
 void _expectTakenHyphens(RenderParagraph paragraph) {
   final raw = paragraph.text.toPlainText(includeSemanticsLabels: false);
+  final sourceLength = paragraph.text.toPlainText().length;
+  final displayEnd = readerDisplayOffset(paragraph.text, sourceLength);
   final hyphen = TextPainter(
     text: TextSpan(text: '-', style: paragraph.text.style),
     textDirection: TextDirection.ltr,
@@ -97,7 +99,7 @@ void _expectTakenHyphens(RenderParagraph paragraph) {
         .single;
     expect(box.right - box.left, closeTo(hyphen.width, 0.01));
     expect(box.right, lessThanOrEqualTo(paragraph.size.width + 0.01));
-    if (index + 1 < raw.length) {
+    if (index + 1 < displayEnd) {
       final next = paragraph
           .getBoxesForSelection(
             TextSelection(baseOffset: index + 1, extentOffset: index + 2),

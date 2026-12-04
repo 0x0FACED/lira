@@ -13,6 +13,9 @@ enum ReaderTextAlign { original, left, justify }
 abstract class ReaderSettings with _$ReaderSettings {
   const ReaderSettings._();
 
+  static const minPageHeightFraction = 0.65;
+  static const maxPageHeightFraction = 1.0;
+
   const factory ReaderSettings({
     @Default('sans-serif') String fontFamily,
     @Default(16.0) double fontSize,
@@ -30,6 +33,7 @@ abstract class ReaderSettings with _$ReaderSettings {
     @Default(20.0) double horizontalPadding,
     @Default(ReadingMode.vertical) ReadingMode readingMode,
     @Default(true) bool enableDualPageSpread,
+    @Default(1.0) double pageHeightFraction,
     @Default(1.0) double brightness,
   }) = _ReaderSettings;
 

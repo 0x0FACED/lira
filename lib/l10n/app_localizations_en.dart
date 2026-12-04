@@ -475,6 +475,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get readerTwoPageSpread => 'Two-page spread';
 
   @override
+  String readerPageNumber(int page) {
+    return 'Page $page';
+  }
+
+  @override
+  String readerChapterPageNumber(int page) {
+    return 'Page $page in chapter';
+  }
+
+  @override
+  String readerEstimatedPageNumber(int page) {
+    return 'Page ≈$page';
+  }
+
+  @override
   String get highlightSaved => 'Highlight saved';
 
   @override
@@ -700,6 +715,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get readerPageMargins => 'Page margins';
+
+  @override
+  String get readerPageHeight => 'Page height';
 
   @override
   String get readerBackground => 'Page background';

@@ -4,6 +4,7 @@ import 'package:epub_engine/epub_engine.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
 import 'package:lira/core/theme/app_theme.dart';
 import 'package:lira/features/settings/data/reader_theme_catalog.dart';
 import 'package:lira/features/settings/data/settings_provider.dart';
@@ -83,6 +84,75 @@ Future<void> _selectCategory(WidgetTester tester, String label) async {
 }
 
 void main() {
+  test(
+    'legacy settings keep full page height and round-trip custom height',
+    () {
+      final legacy = ReaderSettings.fromJson({
+        'fontSize': 22.0,
+        'readingMode': 'horizontal',
+      });
+      expect(legacy.pageHeightFraction, 1);
+      expect(legacy.fontSize, 22);
+      expect(legacy.readingMode, ReadingMode.horizontal);
+      final custom = legacy.copyWith(pageHeightFraction: 0.8);
+      expect(ReaderSettings.fromJson(custom.toJson()), custom);
+    },
+  );
+
+  for (final locale in [const Locale('en'), const Locale('ru')]) {
+    testWidgets(
+      'page height is adjustable and persisted on a narrow phone in $locale',
+      (tester) async {
+        final russian = locale.languageCode == 'ru';
+        final label = russian ? 'Высота страницы' : 'Page height';
+        final horizontal = russian ? 'Горизонтально' : 'Horizontal';
+        final vertical = russian ? 'Вертикально' : 'Vertical';
+        final percent = NumberFormat.percentPattern(locale.toLanguageTag());
+        final container = await _openSettings(
+          tester,
+          locale: locale,
+          settings: const ReaderSettings(fontSize: 22),
+          size: const Size(320, 640),
+          panelSize: const Size(320, 440),
+          textScale: 1.6,
+        );
+        await _selectCategory(tester, russian ? 'Макет' : 'Layout');
+        expect(_sliderFinder(label), findsNothing);
+        await tester.tap(find.text(horizontal));
+        await tester.pumpAndSettle();
+        final slider = _sliderFinder(label);
+        await tester.ensureVisible(slider);
+        expect(_slider(tester, label).min, 0.65);
+        expect(_slider(tester, label).max, 1);
+        expect(_slider(tester, label).label, percent.format(1));
+        final gesture = await tester.startGesture(tester.getCenter(slider));
+        await gesture.moveBy(const Offset(-400, 0));
+        await tester.pump();
+        expect(container.read(readerSettingsProvider).pageHeightFraction, 0.65);
+        expect(_slider(tester, label).label, percent.format(0.65));
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(container.read(readerSettingsProvider).fontSize, 22);
+        await container.read(readerSettingsProvider.notifier).flush();
+        final prefs = await SharedPreferences.getInstance();
+        expect(
+          ReaderSettings.fromJson(
+            jsonDecode(prefs.getString('reader_settings')!),
+          ).pageHeightFraction,
+          0.65,
+        );
+        await tester.ensureVisible(find.text(vertical));
+        await tester.tap(find.text(vertical));
+        await tester.pumpAndSettle();
+        expect(_sliderFinder(label), findsNothing);
+        await tester.tap(find.text(horizontal));
+        await tester.pumpAndSettle();
+        expect(_slider(tester, label).value, 0.65);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   for (final width in [360.0, 640.0]) {
     testWidgets(
       'enlarged palette controls stack and remain usable at $width pixels',

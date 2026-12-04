@@ -968,6 +968,24 @@ abstract class AppLocalizations {
   /// **'Two-page spread'**
   String get readerTwoPageSpread;
 
+  /// No description provided for @readerPageNumber.
+  ///
+  /// In en, this message translates to:
+  /// **'Page {page}'**
+  String readerPageNumber(int page);
+
+  /// No description provided for @readerChapterPageNumber.
+  ///
+  /// In en, this message translates to:
+  /// **'Page {page} in chapter'**
+  String readerChapterPageNumber(int page);
+
+  /// No description provided for @readerEstimatedPageNumber.
+  ///
+  /// In en, this message translates to:
+  /// **'Page ≈{page}'**
+  String readerEstimatedPageNumber(int page);
+
   /// No description provided for @highlightSaved.
   ///
   /// In en, this message translates to:
@@ -1369,6 +1387,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Page margins'**
   String get readerPageMargins;
+
+  /// No description provided for @readerPageHeight.
+  ///
+  /// In en, this message translates to:
+  /// **'Page height'**
+  String get readerPageHeight;
 
   /// No description provided for @readerBackground.
   ///

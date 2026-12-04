@@ -11,10 +11,13 @@ import '../models/book_search.dart';
 class EpubBookReaderEngine implements BookReaderEngine {
   EpubBookReaderEngine({
     this.onPositionBeforeProgress,
+    this.onPaginatedPageChanged,
     this.paginatedTopPadding,
   });
 
   final ValueChanged<BookLocation>? onPositionBeforeProgress;
+  final void Function(int pageNumber, {required bool chapterRelative})?
+  onPaginatedPageChanged;
   final double? paginatedTopPadding;
 
   ParsedEpub? _epub;
@@ -80,6 +83,7 @@ class EpubBookReaderEngine implements BookReaderEngine {
       paginatedTopPadding: paginatedTopPadding,
       theme: theme,
       highlights: highlights,
+      onPaginatedPageChanged: onPaginatedPageChanged,
       onPositionBeforeProgress: onPositionBeforeProgress == null
           ? null
           : (location) => onPositionBeforeProgress!(

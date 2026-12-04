@@ -222,6 +222,12 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
     final displayedPadding = settings.horizontalPadding
         .clamp(8.0, maxPadding)
         .toDouble();
+    final displayedPageHeight = settings.pageHeightFraction
+        .clamp(
+          ReaderSettings.minPageHeightFraction,
+          ReaderSettings.maxPageHeightFraction,
+        )
+        .toDouble();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -281,6 +287,21 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
             value: settings.enableDualPageSpread,
             onChanged: (value) => _updateSettings(
               (current) => current.copyWith(enableDualPageSpread: value),
+            ),
+          ),
+        if (settings.readingMode == ReadingMode.horizontal)
+          _sliderRow(
+            icon: Icons.height,
+            semanticsLabel: l10n.readerPageHeight,
+            value: displayedPageHeight,
+            min: ReaderSettings.minPageHeightFraction,
+            max: ReaderSettings.maxPageHeightFraction,
+            divisions: 35,
+            label: NumberFormat.percentPattern(
+              l10n.localeName,
+            ).format(displayedPageHeight),
+            onChanged: (value) => _updateSettings(
+              (current) => current.copyWith(pageHeightFraction: value),
             ),
           ),
         const SizedBox(height: AppSpacing.compact),

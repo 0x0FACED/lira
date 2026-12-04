@@ -51,6 +51,14 @@ class _PageInfo {
   int get charEnd => elements.last.charEnd;
 }
 
+class _VisiblePagination {
+  final List<_PageInfo> pages;
+  final (Size, EdgeInsets) geometry;
+  final bool dualPage;
+
+  const _VisiblePagination(this.pages, this.geometry, this.dualPage);
+}
+
 class _PaginationWork {
   final (Size, EdgeInsets) geometry;
   final List<int> chapters;
@@ -507,7 +515,106 @@ class _RasterImageData {
   double? aspectRatio;
   bool layoutPending = false;
 
-  _RasterImageData(Uint8List bytes) : provider = MemoryImage(bytes);
+  _RasterImageData(Uint8List bytes)
+    : provider = MemoryImage(bytes),
+      aspectRatio = _headerAspectRatio(bytes);
+
+  // Read only headers: page geometry must not wait for asynchronous decoding of
+  // images already encountered by the pagination lookahead.
+  static double? _headerAspectRatio(Uint8List bytes) {
+    final data = ByteData.sublistView(bytes);
+    double? ratio(int width, int height) =>
+        width > 0 && height > 0 ? width / height : null;
+    if (bytes.length >= 24 &&
+        data.getUint32(0) == 0x89504e47 &&
+        data.getUint32(4) == 0x0d0a1a0a &&
+        data.getUint32(12) == 0x49484452) {
+      return ratio(data.getUint32(16), data.getUint32(20));
+    }
+    if (bytes.length >= 10 &&
+        bytes[0] == 0x47 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46) {
+      return ratio(
+        data.getUint16(6, Endian.little),
+        data.getUint16(8, Endian.little),
+      );
+    }
+    if (bytes.length >= 30 &&
+        data.getUint32(0) == 0x52494646 &&
+        data.getUint32(8) == 0x57454250) {
+      final kind = data.getUint32(12);
+      if (kind == 0x56503858) {
+        int uint24(int at) =>
+            bytes[at] | bytes[at + 1] << 8 | bytes[at + 2] << 16;
+        return ratio(uint24(24) + 1, uint24(27) + 1);
+      }
+      if (kind == 0x5650384c && bytes[20] == 0x2f) {
+        final bits = data.getUint32(21, Endian.little);
+        return ratio((bits & 0x3fff) + 1, ((bits >> 14) & 0x3fff) + 1);
+      }
+      if (kind == 0x56503820 &&
+          bytes[23] == 0x9d &&
+          bytes[24] == 0x01 &&
+          bytes[25] == 0x2a) {
+        return ratio(
+          data.getUint16(26, Endian.little) & 0x3fff,
+          data.getUint16(28, Endian.little) & 0x3fff,
+        );
+      }
+    }
+    if (bytes.length < 4 || data.getUint16(0) != 0xffd8) return null;
+    var offset = 2;
+    var rotated = false;
+    while (offset + 4 <= bytes.length && bytes[offset] == 0xff) {
+      final marker = bytes[offset + 1];
+      if (marker == 0xda || marker == 0xd9) break;
+      if (marker == 0xff) {
+        offset++;
+        continue;
+      }
+      final length = data.getUint16(offset + 2);
+      if (length < 2 || offset + 2 + length > bytes.length) break;
+      if (marker == 0xe1 &&
+          length >= 16 &&
+          data.getUint32(offset + 4) == 0x45786966) {
+        final tiff = offset + 10;
+        final end = offset + 2 + length;
+        final endian = data.getUint16(tiff) == 0x4949
+            ? Endian.little
+            : Endian.big;
+        final directory = tiff + data.getUint32(tiff + 4, endian);
+        if (directory >= tiff && directory + 2 <= end) {
+          final count = data.getUint16(directory, endian);
+          for (
+            var entry = directory + 2;
+            entry + 12 <= end && entry < directory + 2 + count * 12;
+            entry += 12
+          ) {
+            if (data.getUint16(entry, endian) == 0x0112 &&
+                data.getUint16(entry + 2, endian) == 3 &&
+                data.getUint32(entry + 4, endian) == 1) {
+              final orientation = data.getUint16(entry + 8, endian);
+              rotated = orientation >= 5 && orientation <= 8;
+              break;
+            }
+          }
+        }
+      }
+      if (marker >= 0xc0 &&
+          marker <= 0xcf &&
+          marker != 0xc4 &&
+          marker != 0xc8 &&
+          marker != 0xcc &&
+          length >= 7) {
+        final height = data.getUint16(offset + 5);
+        final width = data.getUint16(offset + 7);
+        return rotated ? ratio(height, width) : ratio(width, height);
+      }
+      offset += length + 2;
+    }
+    return null;
+  }
 
   void stopListening() {
     final listener = this.listener;
@@ -532,6 +639,11 @@ class EpubNativeView extends StatefulWidget {
   /// Exact position while the weighted book percentage is still being indexed.
   /// Consumers can persist this locator with their last known percentage.
   final ValueChanged<EpubLocation>? onPositionBeforeProgress;
+
+  /// One-based first visible page, book-relative only when earlier page counts
+  /// are known. Published after a completed layout, never during a curl.
+  final void Function(int pageNumber, {required bool chapterRelative})?
+  onPaginatedPageChanged;
   final void Function(String text, String location)? onTextSelected;
 
   /// The active selection edge's line-height rect in global logical pixels.
@@ -552,6 +664,7 @@ class EpubNativeView extends StatefulWidget {
     required this.theme,
     this.onLocationChanged,
     this.onPositionBeforeProgress,
+    this.onPaginatedPageChanged,
     this.onTextSelected,
     this.onSelectionAnchorChanged,
     this.onCenterTapped,
@@ -587,6 +700,7 @@ class EpubNativeViewState extends State<EpubNativeView>
   late Color _selectionColor;
   final Map<Uint8List, _RasterImageData> _rasterImages = Map.identity();
   bool _imageLayoutScheduled = false;
+  bool _imageLayoutDeferred = false;
 
   final GlobalKey _viewportKey = GlobalKey();
   final Map<int, List<HighlightRange>> _highlightsByChapter = {};
@@ -605,6 +719,9 @@ class EpubNativeViewState extends State<EpubNativeView>
   (Size, EdgeInsets)? _lastPaginationGeometry;
   _PaginationWork? _paginationWork;
   int? _paginationFrameCallback;
+  _VisiblePagination? _retainedPagination;
+  (int, bool)? _lastPageReport;
+  bool _pageReportScheduled = false;
   bool? _queuedPageTurn;
   final GlobalKey _pageBoundaryKey = GlobalKey();
   final GlobalKey _destinationBoundaryKey = GlobalKey();
@@ -692,6 +809,8 @@ class EpubNativeViewState extends State<EpubNativeView>
         oldWidget.settings.horizontalPadding !=
             widget.settings.horizontalPadding ||
         oldWidget.paginatedTopPadding != widget.paginatedTopPadding ||
+        oldWidget.settings.pageHeightFraction !=
+            widget.settings.pageHeightFraction ||
         oldWidget.settings.readingMode != widget.settings.readingMode ||
         oldWidget.settings.enableDualPageSpread !=
             widget.settings.enableDualPageSpread;
@@ -709,6 +828,8 @@ class EpubNativeViewState extends State<EpubNativeView>
     if (paletteChanged) _clearPageTurn();
 
     if (oldWidget.epub != widget.epub) {
+      _retainedPagination = null;
+      _lastPageReport = null;
       for (final image in _rasterImages.values) {
         image.stopListening();
       }
@@ -723,6 +844,7 @@ class EpubNativeViewState extends State<EpubNativeView>
       _chapterAnchors.clear();
       _chapterLinks.clear();
     } else if (needsRepagination) {
+      _retainVisiblePagination();
       _pendingRestore ??= _captureLocation(oldWidget.settings.readingMode);
     }
     if (needsReparse) _updateTextStyle();
@@ -737,6 +859,10 @@ class EpubNativeViewState extends State<EpubNativeView>
       _chapterLinks.clear();
     }
     if (needsRepagination) {
+      if (widget.settings.readingMode == ReadingMode.vertical) {
+        _retainedPagination = null;
+        _lastPageReport = null;
+      }
       _clearPageTurn();
       _hasActiveSelection = false;
       _activeSelectionScope = null;
@@ -1648,7 +1774,7 @@ class EpubNativeViewState extends State<EpubNativeView>
 
   ReaderTextPresentation _presentationFor(TextBlock block, [double? width]) {
     final cached = _textPresentations[block];
-    final maxWidth = widget.settings.hyphenation
+    final maxWidth = widget.settings.hyphenation || block.continuesOnNextPage
         ? width ?? double.infinity
         : double.infinity;
     if (cached != null &&
@@ -1663,6 +1789,13 @@ class EpubNativeViewState extends State<EpubNativeView>
           ? widget.settings.paragraphIndent * widget.settings.fontSize
           : 0,
       trailingHyphen: block.trailingHyphen,
+      continuationWidth:
+          block.continuesOnNextPage &&
+              _alignmentFor(block) == TextAlign.justify &&
+              width != null &&
+              width.isFinite
+          ? width
+          : null,
       maxWidth: maxWidth,
       baseStyle: _baseTextStyle,
     );
@@ -1697,6 +1830,7 @@ class EpubNativeViewState extends State<EpubNativeView>
 
   void _jumpToLocation(EpubLocation location) {
     _clearPageTurn();
+    _retainVisiblePagination();
     _queuedPageTurn = null;
     _pendingRestore = location;
     setState(() {
@@ -1832,6 +1966,7 @@ class EpubNativeViewState extends State<EpubNativeView>
         _pendingRestore = null;
         _logicalLocation = resolvedTarget;
         _reportProgress();
+        _schedulePaginatedPageReport();
         return;
       }
       // Vertical layout starts at this exact measured chapter/caret in its
@@ -1992,6 +2127,7 @@ class EpubNativeViewState extends State<EpubNativeView>
       charOffset: page.charStart,
     );
     _hasActiveSelection = false;
+    _schedulePaginatedPageReport();
   }
 
   void _requestPageTurn(bool forward) {
@@ -2106,6 +2242,10 @@ class EpubNativeViewState extends State<EpubNativeView>
     _pageTurnTargetIndex = null;
     _pageTurnDragging = false;
     _acceptPageDrag = false;
+    if (_imageLayoutDeferred && mounted) {
+      _imageLayoutDeferred = false;
+      _scheduleImageLayout();
+    }
     if (image != null) {
       // The previous painter can remain in the tree until this frame rebuilds.
       WidgetsBinding.instance.addPostFrameCallback((_) => image.dispose());
@@ -2144,6 +2284,61 @@ class EpubNativeViewState extends State<EpubNativeView>
       WidgetsBinding.instance.cancelFrameCallbackWithId(callback);
       _paginationFrameCallback = null;
     }
+  }
+
+  void _retainVisiblePagination() {
+    if (_retainedPagination != null ||
+        _paginatedPages.isEmpty ||
+        _logicalLocation == null ||
+        _lastPaginationGeometry == null) {
+      return;
+    }
+    final end = math.min(
+      _currentPageIndex + (_isDualPage ? 2 : 1),
+      _paginatedPages.length,
+    );
+    _retainedPagination = _VisiblePagination(
+      _paginatedPages.sublist(_currentPageIndex, end),
+      _lastPaginationGeometry!,
+      _isDualPage,
+    );
+  }
+
+  void _schedulePaginatedPageReport() {
+    if (_pageReportScheduled || widget.onPaginatedPageChanged == null) return;
+    _pageReportScheduled = true;
+    final book = widget.epub;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _pageReportScheduled = false;
+      if (!mounted ||
+          widget.epub != book ||
+          widget.settings.readingMode != ReadingMode.horizontal ||
+          _pendingRestore != null ||
+          _pageTurnImage != null ||
+          _paginatedPages.isEmpty) {
+        return;
+      }
+      final page = _paginatedPages[_currentPageIndex];
+      final completed = _paginationWork!.completedChapters;
+      var chapterRelative = false;
+      for (var chapter = 0; chapter < page.chapterIndex; chapter++) {
+        if (!completed.contains(chapter)) {
+          chapterRelative = true;
+          break;
+        }
+      }
+      final number = chapterRelative
+          ? page.pageIndex + 1
+          : _currentPageIndex + 1;
+      final report = (number, chapterRelative);
+      if (_lastPageReport == report) return;
+      _lastPageReport = report;
+      widget.onPaginatedPageChanged?.call(
+        number,
+        chapterRelative: chapterRelative,
+      );
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void _invalidatePagination() {
@@ -2263,7 +2458,7 @@ class EpubNativeViewState extends State<EpubNativeView>
     final insets = work.geometry.$2;
     final contentWidth = size.width - insets.horizontal;
     final contentHeight = size.height - insets.vertical;
-    final anchor = _pendingRestore ?? _logicalLocation;
+    final anchor = _logicalLocation ?? _pendingRestore;
     // One native paragraph/table measurement cannot be interrupted, but a
     // book's remaining pages must never monopolize an input/frame callback.
     do {
@@ -2330,6 +2525,7 @@ class EpubNativeViewState extends State<EpubNativeView>
     }
 
     _pendingRestore ??= _captureLocation(ReadingMode.horizontal);
+    _retainVisiblePagination();
     _hasActiveSelection = false;
     _invalidatePagination();
     _tableLayouts.clear();
@@ -2690,6 +2886,7 @@ class EpubNativeViewState extends State<EpubNativeView>
       textScaler: TextScaler.noScaling,
       textHeightBehavior: const TextHeightBehavior(),
       textAlign: _alignmentFor(block),
+      maxLines: presentation.maxLines,
     )..layout(maxWidth: width);
   }
 
@@ -3039,6 +3236,9 @@ class EpubNativeViewState extends State<EpubNativeView>
         }
         final viewportSize = constraints.biggest;
         if (_lastViewportSize != null && _lastViewportSize != viewportSize) {
+          if (widget.settings.readingMode == ReadingMode.horizontal) {
+            _retainVisiblePagination();
+          }
           _pendingRestore ??= _captureLocation(widget.settings.readingMode);
           _clearPageTurn();
           _hasActiveSelection = false;
@@ -3224,7 +3424,19 @@ class EpubNativeViewState extends State<EpubNativeView>
     }
 
     final availableWidth = constraints.maxWidth;
-    final availableHeight = constraints.maxHeight;
+    final insets = _contentInsets();
+    final fraction = widget.settings.pageHeightFraction.clamp(
+      ReaderSettings.minPageHeightFraction,
+      ReaderSettings.maxPageHeightFraction,
+    );
+    final minimumHeight =
+        insets.vertical + widget.settings.fontSize * widget.settings.lineHeight;
+    final availableHeight = (constraints.maxHeight * fraction)
+        .clamp(
+          math.min(minimumHeight, constraints.maxHeight),
+          constraints.maxHeight,
+        )
+        .toDouble();
     _currentPageHeight = availableHeight;
     final mediaQuery = MediaQuery.maybeOf(context);
     final shortestSide =
@@ -3258,13 +3470,34 @@ class EpubNativeViewState extends State<EpubNativeView>
       return const SizedBox.shrink();
     }
     final restore = _pendingRestore;
-    if (restore != null && _paginatedPages.isEmpty) {
-      return Center(child: CircularProgressIndicator(color: _textColor));
+    Widget pendingPage() {
+      final retained = _retainedPagination;
+      if (retained == null) {
+        return Center(child: CircularProgressIndicator(color: _textColor));
+      }
+      return Align(
+        alignment: Alignment.bottomCenter,
+        child: SizedBox(
+          height: math.min(retained.geometry.$1.height, constraints.maxHeight),
+          child: IgnorePointer(
+            child: _buildHorizontalPages(
+              0,
+              retained.geometry.$2.left,
+              availableWidth,
+              retained.geometry.$1.height,
+              retained.geometry.$1.width,
+              gapWidth,
+              retained: retained,
+            ),
+          ),
+        ),
+      );
     }
+
     if (restore != null) {
       final target = _restoreTarget(restore);
       if (!_paginationReadyFor(target)) {
-        return Center(child: CircularProgressIndicator(color: _textColor));
+        return pendingPage();
       }
       final page = _pageIndexForLocation(target);
       if (page != null) {
@@ -3272,6 +3505,8 @@ class EpubNativeViewState extends State<EpubNativeView>
       }
       _scheduleRestore();
     }
+    _retainedPagination = null;
+    _schedulePaginatedPageReport();
     if (_paginatedPages.isEmpty) return const SizedBox.shrink();
 
     _currentPageIndex = _currentPageIndex.clamp(0, _paginatedPages.length - 1);
@@ -3282,68 +3517,74 @@ class EpubNativeViewState extends State<EpubNativeView>
     final background = Color(widget.settings.backgroundColor);
     final image = _pageTurnImage;
     final target = _pageTurnTargetIndex;
-    return Focus(
-      autofocus: true,
-      onKeyEvent: _onKeyEvent,
-      child: ClipRect(
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            ExcludeSemantics(
-              excluding: image != null,
-              child: IgnorePointer(
-                ignoring: image != null,
-                child: RepaintBoundary(
-                  key: _pageBoundaryKey,
-                  child: ColoredBox(
-                    color: background,
-                    child: _buildHorizontalPages(
-                      _currentPageIndex,
-                      paddingH,
-                      availableWidth,
-                      availableHeight,
-                      pageWidth,
-                      gapWidth,
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: SizedBox(
+        height: availableHeight,
+        child: Focus(
+          autofocus: true,
+          onKeyEvent: _onKeyEvent,
+          child: ClipRect(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                ExcludeSemantics(
+                  excluding: image != null,
+                  child: IgnorePointer(
+                    ignoring: image != null,
+                    child: RepaintBoundary(
+                      key: _pageBoundaryKey,
+                      child: ColoredBox(
+                        color: background,
+                        child: _buildHorizontalPages(
+                          _currentPageIndex,
+                          paddingH,
+                          availableWidth,
+                          availableHeight,
+                          pageWidth,
+                          gapWidth,
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ),
-            if (image != null && target != null)
-              Positioned.fill(
-                child: ExcludeSemantics(
-                  child: IgnorePointer(
-                    child: RepaintBoundary(
-                      child: CustomPaint(
-                        foregroundPainter: PageCurlPainter(
-                          page: image,
-                          destinationPage: _pageTurnDestinationImage,
-                          progress: _pageTurnController,
-                          forward: _pageTurnForward,
-                          paperColor: background,
-                          dualPage: _isDualPage,
-                          verticalBias: _pageTurnVerticalBias,
-                        ),
+                if (image != null && target != null)
+                  Positioned.fill(
+                    child: ExcludeSemantics(
+                      child: IgnorePointer(
                         child: RepaintBoundary(
-                          key: _destinationBoundaryKey,
-                          child: ColoredBox(
-                            color: background,
-                            child: _buildHorizontalPages(
-                              target,
-                              paddingH,
-                              availableWidth,
-                              availableHeight,
-                              pageWidth,
-                              gapWidth,
+                          child: CustomPaint(
+                            foregroundPainter: PageCurlPainter(
+                              page: image,
+                              destinationPage: _pageTurnDestinationImage,
+                              progress: _pageTurnController,
+                              forward: _pageTurnForward,
+                              paperColor: background,
+                              dualPage: _isDualPage,
+                              verticalBias: _pageTurnVerticalBias,
+                            ),
+                            child: RepaintBoundary(
+                              key: _destinationBoundaryKey,
+                              child: ColoredBox(
+                                color: background,
+                                child: _buildHorizontalPages(
+                                  target,
+                                  paddingH,
+                                  availableWidth,
+                                  availableHeight,
+                                  pageWidth,
+                                  gapWidth,
+                                ),
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              ),
-          ],
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -3355,9 +3596,11 @@ class EpubNativeViewState extends State<EpubNativeView>
     double availableWidth,
     double availableHeight,
     double pageWidth,
-    double gapWidth,
-  ) {
-    if (_isDualPage) {
+    double gapWidth, {
+    _VisiblePagination? retained,
+  }) {
+    final pages = retained?.pages ?? _paginatedPages;
+    if (retained?.dualPage ?? _isDualPage) {
       final leftIdx = index;
       final rightIdx = leftIdx + 1;
 
@@ -3366,8 +3609,8 @@ class EpubNativeViewState extends State<EpubNativeView>
       return SizedBox(
         key: ValueKey((
           'spread',
-          _paginatedPages[leftIdx].chapterIndex,
-          _paginatedPages[leftIdx].pageIndex,
+          pages[leftIdx].chapterIndex,
+          pages[leftIdx].pageIndex,
         )),
         width: availableWidth,
         height: availableHeight,
@@ -3375,7 +3618,11 @@ class EpubNativeViewState extends State<EpubNativeView>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Expanded(
-              child: _buildPageWidget(_paginatedPages[leftIdx], paddingH),
+              child: _buildPageWidget(
+                pages[leftIdx],
+                paddingH,
+                retained: retained,
+              ),
             ),
             SizedBox(
               width: gapWidth,
@@ -3388,8 +3635,12 @@ class EpubNativeViewState extends State<EpubNativeView>
               ),
             ),
             Expanded(
-              child: rightIdx < _paginatedPages.length
-                  ? _buildPageWidget(_paginatedPages[rightIdx], paddingH)
+              child: rightIdx < pages.length
+                  ? _buildPageWidget(
+                      pages[rightIdx],
+                      paddingH,
+                      retained: retained,
+                    )
                   : const SizedBox.shrink(),
             ),
           ],
@@ -3399,27 +3650,32 @@ class EpubNativeViewState extends State<EpubNativeView>
       return Align(
         key: ValueKey((
           'page',
-          _paginatedPages[index].chapterIndex,
-          _paginatedPages[index].pageIndex,
+          pages[index].chapterIndex,
+          pages[index].pageIndex,
         )),
         alignment: Alignment.center,
         child: SizedBox(
           width: pageWidth,
           height: availableHeight,
-          child: _buildPageWidget(_paginatedPages[index], paddingH),
+          child: _buildPageWidget(pages[index], paddingH, retained: retained),
         ),
       );
     }
   }
 
-  Widget _buildPageWidget(_PageInfo page, double paddingH) {
-    final contentInsets = _contentInsets();
+  Widget _buildPageWidget(
+    _PageInfo page,
+    double paddingH, {
+    _VisiblePagination? retained,
+  }) {
+    final geometry = retained?.geometry ?? _lastPaginationGeometry!;
+    final contentInsets = geometry.$2;
     return ClipRect(
       key: ValueKey((
         _layoutGeneration,
         page.chapterIndex,
         page.pageIndex,
-        _lastPaginationGeometry,
+        geometry,
       )),
       child: _buildSelectableScope(
         chapterIndex: page.chapterIndex,
@@ -3429,18 +3685,18 @@ class EpubNativeViewState extends State<EpubNativeView>
           if (scope.pageScrollController == null) {
             var initialOffset = 0.0;
             final restore = _pendingRestore;
-            if (restore != null) {
+            if (restore != null && retained == null) {
               final target = _restoreTarget(restore);
               if (target.chapterIndex == page.chapterIndex &&
                   target.charOffset >= page.charStart &&
                   (target.charOffset < page.charEnd ||
                       target.charOffset == _chapterWeight(page.chapterIndex))) {
                 final contentHeight =
-                    _currentPageHeight - contentInsets.vertical;
+                    geometry.$1.height - contentInsets.vertical;
                 final targetY = _contentOffsetForPosition(
                   page.elements,
                   target.charOffset,
-                  _lastPaginationGeometry!.$1.width - paddingH * 2,
+                  geometry.$1.width - paddingH * 2,
                   imageExtent: contentHeight,
                 );
                 if (targetY >= contentHeight) initialOffset = targetY;
@@ -3479,10 +3735,20 @@ class EpubNativeViewState extends State<EpubNativeView>
     final top = widget.settings.readingMode == ReadingMode.horizontal
         ? widget.paginatedTopPadding
         : null;
-    return EdgeInsets.only(
+    final insets = EdgeInsets.only(
       top: top ?? 24 + math.min(safeTop, 12.0),
       bottom: 24,
     );
+    final height = _lastViewportSize?.height;
+    if (widget.settings.readingMode != ReadingMode.horizontal ||
+        height == null ||
+        !height.isFinite) {
+      return insets;
+    }
+    final lineHeight = widget.settings.fontSize * widget.settings.lineHeight;
+    final available = math.max(0.0, height - lineHeight);
+    if (insets.vertical <= available) return insets;
+    return insets * (available / insets.vertical);
   }
 
   Widget _buildSelectionArea({
@@ -3716,6 +3982,7 @@ class EpubNativeViewState extends State<EpubNativeView>
                 ? widget.settings.paragraphIndent * widget.settings.fontSize
                 : 0,
             trailingHyphen: block.trailingHyphen,
+            continuationWidth: presentation.continuationWidth,
           ).span;
         });
         final previousRegistrar = scope.textRegistrars[block.charStart];
@@ -3744,6 +4011,7 @@ class EpubNativeViewState extends State<EpubNativeView>
               textDirection: TextDirection.ltr,
               textHeightBehavior: const TextHeightBehavior(),
               textAlign: _alignmentFor(block),
+              maxLines: presentation.maxLines,
               textScaler: TextScaler.noScaling,
               selectionColor: _selectionColor,
             ),
@@ -3761,10 +4029,13 @@ class EpubNativeViewState extends State<EpubNativeView>
     data.stream = data.provider.resolve(createLocalImageConfiguration(context));
     data.listener = ImageStreamListener(
       (info, synchronousCall) {
+        final previousRatio = data.aspectRatio;
         data.aspectRatio = info.image.width / info.image.height;
         info.dispose();
         data.stopListening();
-        if (data.layoutPending) _scheduleImageLayout();
+        if (data.layoutPending && previousRatio != data.aspectRatio) {
+          _scheduleImageLayout();
+        }
       },
       onError: (Object error, StackTrace? stack) {
         data.stopListening();
@@ -3783,7 +4054,7 @@ class EpubNativeViewState extends State<EpubNativeView>
       return block.aspectRatio;
     }
     final data = _rasterImage(block);
-    if (forLayout && data.aspectRatio == null) data.layoutPending = true;
+    if (forLayout) data.layoutPending = true;
     return data.aspectRatio;
   }
 
@@ -3793,6 +4064,11 @@ class EpubNativeViewState extends State<EpubNativeView>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _imageLayoutScheduled = false;
       if (!mounted) return;
+      if (_pageTurnImage != null) {
+        _imageLayoutDeferred = true;
+        return;
+      }
+      _retainVisiblePagination();
       _pendingRestore ??= _captureLocation(widget.settings.readingMode);
       _clearPageTurn();
       setState(() {
