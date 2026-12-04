@@ -698,11 +698,11 @@ abstract class AppLocalizations {
   /// **'Reading and appearance'**
   String get settingsReadingAppearance;
 
-  /// No description provided for @settingsAccountsSync.
+  /// No description provided for @settingsLocalLibrarySync.
   ///
   /// In en, this message translates to:
-  /// **'Accounts and sync'**
-  String get settingsAccountsSync;
+  /// **'Local library and sync'**
+  String get settingsLocalLibrarySync;
 
   /// No description provided for @settingsNetwork.
   ///
@@ -775,18 +775,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Search for books online will be available in a future update.\nYou\'ll be able to search z-library and download books directly.'**
   String get searchBooksHint;
-
-  /// No description provided for @profile.
-  ///
-  /// In en, this message translates to:
-  /// **'Profile'**
-  String get profile;
-
-  /// No description provided for @account.
-  ///
-  /// In en, this message translates to:
-  /// **'Account'**
-  String get account;
 
   /// No description provided for @theme.
   ///
@@ -2917,12 +2905,6 @@ abstract class AppLocalizations {
   /// **'Books and reading data stay on this device. Use local QR sync to exchange your library with another device without an account.'**
   String get localAccessDescription;
 
-  /// No description provided for @serverAccountUnavailable.
-  ///
-  /// In en, this message translates to:
-  /// **'Lira accounts and server sign-in are not available. No password is needed to read or use local sync.'**
-  String get serverAccountUnavailable;
-
   /// No description provided for @localAccessContinue.
   ///
   /// In en, this message translates to:
@@ -2976,18 +2958,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Books and reading data are stored on this device.'**
   String get localProfileHint;
-
-  /// No description provided for @serverAccountInfoTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Server account'**
-  String get serverAccountInfoTitle;
-
-  /// No description provided for @serverAccountInfoHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Sign-in is unavailable. Reading and sync do not require an account.'**
-  String get serverAccountInfoHint;
 
   /// No description provided for @proxyAppliedEndpoint.
   ///

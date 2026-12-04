@@ -4,7 +4,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import 'package:go_router/go_router.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -94,7 +93,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     children: [
                       _buildAppearance(context, l10n),
                       _SettingsGroup(
-                        title: l10n.settingsAccountsSync,
+                        title: l10n.settingsLocalLibrarySync,
                         cards: [
                           SettingsCard(
                             children: [
@@ -119,20 +118,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                     builder: (_) => const LocalSyncScreen(),
                                   ),
                                 ),
-                              ),
-                            ],
-                          ),
-                          SettingsCard(
-                            children: [
-                              SettingsActionRow(
-                                leading: const Icon(Icons.person_outline),
-                                title: Text(l10n.serverAccountInfoTitle),
-                                subtitle: Text(
-                                  l10n.serverAccountInfoHint,
-                                  style: hintStyle,
-                                ),
-                                trailing: const Icon(Icons.chevron_right),
-                                onTap: () => context.push('/login'),
                               ),
                             ],
                           ),

@@ -339,7 +339,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get settingsReadingAppearance => 'Чтение и внешний вид';
 
   @override
-  String get settingsAccountsSync => 'Аккаунты и синхронизация';
+  String get settingsLocalLibrarySync => 'Локальная библиотека и синхронизация';
 
   @override
   String get settingsNetwork => 'Сеть';
@@ -377,12 +377,6 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get searchBooksHint =>
       'Поиск книг онлайн будет доступен в следующем обновлении.\nВы сможете искать в z-library и скачивать книги прямо в приложение.';
-
-  @override
-  String get profile => 'Профиль';
-
-  @override
-  String get account => 'Аккаунт';
 
   @override
   String get theme => 'Тема';
@@ -1625,10 +1619,6 @@ class AppLocalizationsRu extends AppLocalizations {
       'Книги и данные чтения хранятся на этом устройстве. Локальная QR-синхронизация позволяет обмениваться библиотекой с другим устройством без аккаунта.';
 
   @override
-  String get serverAccountUnavailable =>
-      'Аккаунты Lira и серверный вход недоступны. Для чтения и локальной синхронизации пароль не нужен.';
-
-  @override
   String get localAccessContinue => 'Открыть библиотеку';
 
   @override
@@ -1659,13 +1649,6 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get localProfileHint =>
       'Книги и данные чтения хранятся на этом устройстве.';
-
-  @override
-  String get serverAccountInfoTitle => 'Серверный аккаунт';
-
-  @override
-  String get serverAccountInfoHint =>
-      'Вход недоступен. Для чтения и синхронизации аккаунт не нужен.';
 
   @override
   String proxyAppliedEndpoint(String host, int port) {

@@ -145,15 +145,17 @@ class BooksLocalRepository {
     final hash = await SyncChangeTracker(_db).prepareBook(id);
     await _db.transaction(() async {
       if (hash != null) {
-        final otherCopies =
-            await (_db.select(_db.books)..where(
-                  (row) =>
-                      row.contentHash.equals(hash) &
-                      row.id.equals(id).not() &
-                      row.isSaved.equals(true),
-                ))
-                .get();
-        if (otherCopies.isEmpty) {
+        final otherCopy =
+            await (_db.selectOnly(_db.books)
+                  ..addColumns([_db.books.id])
+                  ..where(
+                    _db.books.contentHash.equals(hash) &
+                        _db.books.id.equals(id).not() &
+                        _db.books.isSaved.equals(true),
+                  )
+                  ..limit(1))
+                .getSingleOrNull();
+        if (otherCopy == null) {
           await _db
               .into(_db.syncExcludedBooks)
               .insert(

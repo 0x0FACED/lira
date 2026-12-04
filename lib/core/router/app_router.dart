@@ -59,7 +59,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       final auth = ref.read(authProvider);
       final isOnLogin = state.matchedLocation == '/login';
 
-      // Not authenticated at all → force login
+      // Local access has not been enabled → show onboarding.
       if (!auth.isAuthenticated && !isOnLogin) {
         return '/login';
       }

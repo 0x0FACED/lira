@@ -4,7 +4,7 @@
 
 ## Start reading
 
-1. **Open Lira and choose Continue to library.** Reading and local QR sync do not need an account. Server accounts and password sign-in are not available.
+1. **Open Lira and choose Continue to library.** Reading and local QR sync do not need an account.
 2. **Add a book.** Import an EPUB or PDF, or open **Discover** to search for a title through a supported source.
 3. **Settle in.** Open the book, adjust your EPUB reading settings, and start reading. Your place is saved as you go.
 
@@ -14,7 +14,7 @@ In list view, every title has space for two lines. Longer titles end with an ell
 
 Use the funnel next to the library search field to open sorting and filters.
 
-Long-press or click and hold a book in the library to open its action menu. On Android and iOS, **Share** opens the system share sheet. On macOS, Windows, and Linux, **Save a copy** opens the system save dialog, while **Copy file** puts the original EPUB or PDF on the clipboard for pasting into a folder or an app that accepts files. These actions are also available from the book's details and leave the original file unchanged. On Linux, keeping the clipboard after Lira closes depends on the desktop's clipboard manager.
+Long-press or click and hold a book in the library to open its action menu. On Android and iOS, **Share** opens the system share sheet. On macOS, Windows, and Linux, **Save a copy** opens the system save dialog, while **Copy file** puts a copy of the EPUB or PDF on the clipboard for pasting into a folder or an app that accepts files. Shared and copied files use the book's title and keep their original extension. These actions are also available from the book's details and leave the original file unchanged. On Linux, keeping the clipboard after Lira closes depends on the desktop's clipboard manager.
 
 Choose **Mark as read** in the action menu or the book's details to move the book to **Finished** without changing its reading position or percentage. **Remove read mark** gives the book the status implied by its saved progress again.
 
@@ -96,7 +96,7 @@ Invitations expire after five minutes; an approved exchange can continue longer.
 
 Files and annotation metadata are authenticated and encrypted with AES-256-GCM, using a fresh secret in each invitation. Treat the QR and copied invitation as a secret, share it only with your intended device, and approve only the request you initiated. File hashes are checked before import. Matching is by SHA-256 of the complete EPUB/PDF file, not title, so different editions do not share incompatible positions. A missing local file can be restored without creating another library entry.
 
-Conflicts use the saved modification timestamp and a stable device-ID tie-break, not the highest reading percentage; keep device clocks correct. Deleted highlights and bookmarks remain deleted after merging. Deleting a book is local: it does not remove the other device's copy and suppresses automatic re-import until you explicitly import/save that book again. Genres, tags, manual read marks, library layout and sort order remain device-local, as do unsaved article previews, source credentials, account state and appearance settings. There is no automatic/background or cloud synchronization. Interrupted exchanges may have saved verified changes on one device; starting a new session safely merges them again.
+Conflicts use the saved modification timestamp and a stable device-ID tie-break, not the highest reading percentage; keep device clocks correct. Deleted highlights and bookmarks remain deleted after merging. Deleting a book is local: it does not remove the other device's copy and suppresses automatic re-import until you explicitly import/save that book again. Genres, tags, manual read marks, library layout and sort order remain device-local, as do unsaved article previews, source credentials and appearance settings. Interrupted exchanges may have saved verified changes on one device; starting a new session safely merges them again.
 
 Each protocol message is limited to 16 MiB of serialized metadata (at most 100,000 records per snapshot), and each book file to 2 GiB. A session exceeding these limits fails rather than silently omitting books or annotations.
 
@@ -119,7 +119,7 @@ Yes. Imported and downloaded books can be read without an internet connection. B
 <details>
 <summary><strong>Will my library sync between devices?</strong></summary>
 
-Yes, through manual [local QR synchronization](#local-qr-synchronization), including the EPUB/PDF files themselves. Both devices must be reachable on the same local network and keep Lira open. Cloud and automatic background sync are not implemented.
+Yes, through manual [local QR synchronization](#local-qr-synchronization), including the EPUB/PDF files themselves. Both devices must be reachable on the same local network; sync does not run in the background.
 
 </details>
 

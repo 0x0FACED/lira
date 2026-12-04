@@ -338,7 +338,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsReadingAppearance => 'Reading and appearance';
 
   @override
-  String get settingsAccountsSync => 'Accounts and sync';
+  String get settingsLocalLibrarySync => 'Local library and sync';
 
   @override
   String get settingsNetwork => 'Network';
@@ -376,12 +376,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get searchBooksHint =>
       'Search for books online will be available in a future update.\nYou\'ll be able to search z-library and download books directly.';
-
-  @override
-  String get profile => 'Profile';
-
-  @override
-  String get account => 'Account';
 
   @override
   String get theme => 'Theme';
@@ -1617,10 +1611,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Books and reading data stay on this device. Use local QR sync to exchange your library with another device without an account.';
 
   @override
-  String get serverAccountUnavailable =>
-      'Lira accounts and server sign-in are not available. No password is needed to read or use local sync.';
-
-  @override
   String get localAccessContinue => 'Continue to library';
 
   @override
@@ -1650,13 +1640,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get localProfileHint =>
       'Books and reading data are stored on this device.';
-
-  @override
-  String get serverAccountInfoTitle => 'Server account';
-
-  @override
-  String get serverAccountInfoHint =>
-      'Sign-in is unavailable. Reading and sync do not require an account.';
 
   @override
   String proxyAppliedEndpoint(String host, int port) {

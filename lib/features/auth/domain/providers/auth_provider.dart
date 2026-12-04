@@ -3,7 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const _keyIsGuest = 'auth_is_guest';
 
-/// Local access only. Lira does not have a server account service.
+/// Local access to the on-device library.
 class AuthState {
   final bool isGuest;
 

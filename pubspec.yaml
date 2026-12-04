@@ -22,7 +22,6 @@ dependencies:
   riverpod_annotation: ^2.3.6
   injectable: ^2.7.1
   dio: ^5.9.2
-  retrofit: 4.9.2
   intl: ^0.20.2 # Стабильная версия для текущих SDK
   freezed_annotation: ^3.1.0
   json_annotation: ^4.9.0
@@ -75,7 +74,6 @@ dev_dependencies:
   freezed: ^3.2.5
   json_serializable: ^6.9.0
   injectable_generator: ^2.6.1
-  retrofit_generator: 10.2.3
   # Иконки приложения (версия 0.9.3 без конфликта image)
   flutter_launcher_icons: ^0.9.3
   # Линтеры временно удалены из-за конфликта (analyzer_plugin)

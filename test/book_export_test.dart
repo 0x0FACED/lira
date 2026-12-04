@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
@@ -155,16 +156,15 @@ void main() {
   );
 
   testWidgets(
-    'copy to clipboard offers the existing file without changing it',
+    'copy to clipboard keeps a readably named file available after completion',
     (tester) async {
       await exportFromButton(tester, clipboard: true);
-      expect(copiedFile, source.absolute.path);
+      expect(copiedFile, isNot(source.absolute.path));
+      expect(p.basename(copiedFile!), 'A book_ its story.epub');
       expect(selector.calls, 0);
       await tester.runAsync(() async {
         expect(await source.readAsBytes(), bytes);
-        expect(await directory.list().map((entry) => entry.path).toList(), [
-          source.path,
-        ]);
+        expect(await File(copiedFile!).readAsBytes(), bytes);
       });
       final l10n = AppLocalizations.of(
         tester.element(find.byType(TextButton)),
@@ -309,7 +309,9 @@ void main() {
         expect(find.byType(SnackBar), findsNothing);
         await tester.runAsync(() async {
           expect(await source.readAsBytes(), bytes);
-          expect(await File(sharePath!).exists(), isFalse);
+          if (platform == TargetPlatform.iOS) {
+            expect(await File(sharePath!).readAsBytes(), bytes);
+          }
         });
       },
       variant: TargetPlatformVariant({platform}),
@@ -336,7 +338,7 @@ void main() {
   );
 
   testWidgets(
-    'native share failure reports an error and cleans its copy',
+    'native share failure is reported without modifying the book',
     (tester) async {
       failSharing = true;
       await exportFromButton(tester);
@@ -347,9 +349,61 @@ void main() {
       );
       await tester.runAsync(() async {
         expect(await source.readAsBytes(), bytes);
-        expect(await directory.list().length, 1);
       });
     },
     variant: const TargetPlatformVariant({TargetPlatform.iOS}),
   );
+
+  testWidgets(
+    'clipboard copies with the same title do not replace earlier contents',
+    (tester) async {
+      await exportFromButton(tester, clipboard: true);
+      final firstPath = copiedFile!;
+      final otherBytes = [37, 80, 68, 70];
+      await tester.runAsync(() => source.writeAsBytes(otherBytes));
+      await exportFromButton(tester, clipboard: true);
+      expect(copiedFile, isNot(firstPath));
+      expect(p.basename(copiedFile!), p.basename(firstPath));
+      await tester.runAsync(() async {
+        expect(await File(firstPath).readAsBytes(), bytes);
+        expect(await File(copiedFile!).readAsBytes(), otherBytes);
+        expect(await source.readAsBytes(), otherBytes);
+      });
+    },
+    variant: desktopPlatform,
+  );
+
+  testWidgets(
+    'export names retain Unicode within the filesystem byte limit',
+    (tester) async {
+      final title = List.filled(100, 'Книга📚').join();
+      await exportFromButton(tester, selectedBook: book.copyWith(title: title));
+      final filename = selector.suggestedName!;
+      expect(filename, startsWith('Книга📚'));
+      expect(filename, endsWith('.epub'));
+      expect(utf8.encode(filename).length, lessThanOrEqualTo(255));
+      expect(filename.runes, isNot(contains(0xfffd)));
+      expect(title, startsWith(p.basenameWithoutExtension(filename)));
+    },
+    variant: desktopPlatform,
+  );
+
+  for (final entry in {
+    '  ../Книга: первая.EPUB  ': '_Книга_ первая.epub',
+    'CON.notes': '_CON.notes.epub',
+    'LPT¹': '_LPT¹.epub',
+    '...': 'book.epub',
+  }.entries) {
+    testWidgets(
+      'export sanitizes ${entry.key} without losing the book extension',
+      (tester) async {
+        await exportFromButton(
+          tester,
+          selectedBook: book.copyWith(title: entry.key),
+        );
+        expect(selector.suggestedName, entry.value);
+      },
+      variant: desktopPlatform,
+    );
+  }
 }

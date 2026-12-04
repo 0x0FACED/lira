@@ -79,11 +79,6 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                   const SizedBox(height: AppSpacing.md),
                   Text(l10n.localAccessDescription),
                   const SizedBox(height: AppSpacing.lg),
-                  Text(
-                    l10n.serverAccountUnavailable,
-                    style: theme.textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: AppSpacing.lg),
                   if (_failed) ...[
                     Semantics(
                       liveRegion: true,
