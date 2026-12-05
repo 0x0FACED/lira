@@ -1,6 +1,7 @@
 import 'package:epub_engine/epub_engine.dart';
 import 'package:pdf_engine/pdf_engine.dart';
 
+import '../../books/domain/book_format.dart';
 import '../../books/domain/models/book_dto.dart';
 import '../../highlights/domain/models/highlight_dto.dart';
 
@@ -32,7 +33,7 @@ class AnnotationFilter {
 enum AnnotationExportFormat { markdown, text }
 
 /// Human-readable source position, resolved using the engines' own codecs.
-/// EPUB spine positions have no stable print pagination.
+/// Flow-text positions have no stable print pagination.
 class AnnotationSourcePosition {
   const AnnotationSourcePosition({this.chapter, this.firstPage, this.lastPage});
 
@@ -57,7 +58,7 @@ class AnnotationSourcePosition {
             : last,
       );
     }
-    if (book.format.toLowerCase() == 'epub') {
+    if (isReflowableBookFormat(book.format)) {
       final position = EpubLocation.fromJson(locator);
       if (position != null && position.chapterIndex >= 0) {
         return AnnotationSourcePosition(chapter: position.chapterIndex + 1);

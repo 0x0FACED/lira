@@ -50,6 +50,11 @@ class HighlightsController
     state = AsyncValue.data(await _repository.getHighlightsForBook(arg));
   }
 
+  Future<void> updateColor(String highlightId, String color) async {
+    await _repository.updateHighlightColor(highlightId, color);
+    state = AsyncValue.data(await _repository.getHighlightsForBook(arg));
+  }
+
   Future<void> removeHighlight(String highlightId) async {
     await _repository.deleteHighlight(highlightId);
     state = AsyncValue.data(await _repository.getHighlightsForBook(arg));

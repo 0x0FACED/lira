@@ -44,6 +44,12 @@ class _HighlightsStore implements HighlightsLocalRepository {
   }
 
   @override
+  Future<void> updateHighlightColor(String id, String color) async {
+    final highlight = values[id];
+    if (highlight != null) values[id] = highlight.copyWith(color: color);
+  }
+
+  @override
   Future<void> deleteHighlight(String id) async {
     if (failDeletes) throw StateError('Highlight storage unavailable');
     values.remove(id);

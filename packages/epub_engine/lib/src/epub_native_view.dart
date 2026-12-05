@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -650,6 +651,10 @@ class EpubNativeView extends StatefulWidget {
   /// Reports null when that edge is absent or clipped out of the viewport.
   /// Geometry updates independently of [onTextSelected], after layout/paint.
   final ValueChanged<Rect?>? onSelectionAnchorChanged;
+
+  /// A confirmed tap on an editable saved highlight, with its visible line rect
+  /// in global logical pixels. Synthetic marks are never editable.
+  final void Function(String highlightId, Rect anchor)? onHighlightTapped;
   final VoidCallback? onCenterTapped;
   final List<Map<String, dynamic>> highlights;
 
@@ -667,6 +672,7 @@ class EpubNativeView extends StatefulWidget {
     this.onPaginatedPageChanged,
     this.onTextSelected,
     this.onSelectionAnchorChanged,
+    this.onHighlightTapped,
     this.onCenterTapped,
     this.highlights = const [],
     this.paginatedTopPadding,
@@ -704,6 +710,8 @@ class EpubNativeViewState extends State<EpubNativeView>
 
   final GlobalKey _viewportKey = GlobalKey();
   final Map<int, List<HighlightRange>> _highlightsByChapter = {};
+  final _editableHighlightsByChapter =
+      <int, List<({String id, HighlightRange range})>>{};
   List<int>? _bookOffsets;
   final Map<int, int> _chapterWeights = {};
   List<int>? _indexOffsets;
@@ -753,6 +761,10 @@ class EpubNativeViewState extends State<EpubNativeView>
   DateTime? _lastTapTime;
   PointerDeviceKind? _pointerDownKind;
   double _touchHorizontalDragDx = 0;
+  Timer? _highlightTapTimer;
+  String? _pointerDownHighlightId;
+  Duration? _highlightPointerDownTime;
+  bool _highlightPointerMoved = false;
 
   // Trackpad two-finger scroll accumulator for page turns
   double _scrollAccumulator = 0;
@@ -783,6 +795,9 @@ class EpubNativeViewState extends State<EpubNativeView>
   @override
   void didUpdateWidget(covariant EpubNativeView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.onHighlightTapped != widget.onHighlightTapped) {
+      _cancelHighlightTap();
+    }
     if (oldWidget.onSelectionAnchorChanged == null &&
         widget.onSelectionAnchorChanged != null) {
       _lastSelectionAnchor = null;
@@ -815,6 +830,7 @@ class EpubNativeViewState extends State<EpubNativeView>
         oldWidget.settings.enableDualPageSpread !=
             widget.settings.enableDualPageSpread;
     final textColor = widget.settings.resolvedTextColor;
+    if (highlightsChanged || needsRepagination) _cancelHighlightTap();
     final linkColor = widget.settings.resolvedLinkColor;
     final selectionColor = widget.settings.resolvedSelectionColor;
     final paletteChanged =
@@ -876,6 +892,7 @@ class EpubNativeViewState extends State<EpubNativeView>
 
   @override
   void dispose() {
+    _cancelHighlightTap();
     _cancelProgressIndex();
     _cancelPaginationCallback();
     _pageTurnController.dispose();
@@ -889,15 +906,25 @@ class EpubNativeViewState extends State<EpubNativeView>
 
   void _readHighlights() {
     _highlightsByChapter.clear();
+    _editableHighlightsByChapter.clear();
     for (final highlight in widget.highlights) {
       final chapter = highlight['chapterIndex'] as int;
-      (_highlightsByChapter[chapter] ??= []).add(
-        HighlightRange(
-          startOffset: highlight['startOffset'] as int,
-          endOffset: highlight['endOffset'] as int,
-          color: highlight['color'] as String,
-        ),
+      final range = HighlightRange(
+        startOffset: highlight['startOffset'] as int,
+        endOffset: highlight['endOffset'] as int,
+        color: highlight['color'] as String,
       );
+      (_highlightsByChapter[chapter] ??= []).add(range);
+      final id = highlight['highlightId'];
+      if (highlight['editable'] == true && id is String && id.isNotEmpty) {
+        final color = range.color.replaceFirst('#', '');
+        if (color.length == 6 && int.tryParse(color, radix: 16) != null) {
+          (_editableHighlightsByChapter[chapter] ??= []).add((
+            id: id,
+            range: range,
+          ));
+        }
+      }
     }
   }
 
@@ -917,11 +944,133 @@ class EpubNativeViewState extends State<EpubNativeView>
     return paragraph;
   }
 
+  (String, Rect)? _highlightAt(Offset position) {
+    if (widget.onHighlightTapped == null ||
+        _editableHighlightsByChapter.isEmpty ||
+        _pageTurnImage != null) {
+      return null;
+    }
+    final viewport = _viewportKey.currentContext?.findRenderObject();
+    if (viewport is! RenderBox || !viewport.attached || !viewport.hasSize) {
+      return null;
+    }
+    var visible = MatrixUtils.transformRect(
+      viewport.getTransformTo(null),
+      Offset.zero & viewport.size,
+    );
+    final screenSize = MediaQuery.maybeOf(context)?.size;
+    if (screenSize != null) {
+      visible = visible.intersect(Offset.zero & screenSize);
+    }
+    if (!visible.contains(position)) return null;
+
+    for (final scope in _selectionScopes) {
+      final highlights = _editableHighlightsByChapter[scope.chapterIndex];
+      if (highlights == null) continue;
+      var scopeVisible = visible;
+      final pageViewport = scope.pageScrollKey?.currentContext
+          ?.findRenderObject();
+      if (pageViewport is RenderBox &&
+          pageViewport.attached &&
+          pageViewport.hasSize) {
+        scopeVisible = scopeVisible.intersect(
+          MatrixUtils.transformRect(
+            pageViewport.getTransformTo(null),
+            Offset.zero & pageViewport.size,
+          ),
+        );
+      }
+      if (!scopeVisible.contains(position)) continue;
+      for (final entry in scope.textKeys.entries) {
+        final render = _paragraphForKey(entry.value);
+        if (render == null || !render.hasSize || !render.attached) continue;
+        final local = render.globalToLocal(position);
+        if (!(Offset.zero & render.size).contains(local)) continue;
+        final blockEnd = scope.textEnds[entry.key]!;
+        // Later highlights paint over earlier ones.
+        for (var index = highlights.length - 1; index >= 0; index--) {
+          final highlight = highlights[index];
+          final start = math.max(highlight.range.startOffset, entry.key);
+          final end = math.min(highlight.range.endOffset, blockEnd);
+          if (start >= end) continue;
+          final boxes = render.getBoxesForSelection(
+            TextSelection(
+              baseOffset: readerDisplayOffset(render.text, start - entry.key),
+              extentOffset: readerDisplayOffset(render.text, end - entry.key),
+            ),
+          );
+          for (final box in boxes) {
+            final rect = box.toRect();
+            if (!rect.contains(local)) continue;
+            final anchor = MatrixUtils.transformRect(
+              render.getTransformTo(null),
+              rect,
+            ).intersect(scopeVisible);
+            if (anchor.isFinite &&
+                !anchor.isEmpty &&
+                anchor.contains(position)) {
+              return (highlight.id, anchor);
+            }
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  void _cancelHighlightTap() {
+    _highlightTapTimer?.cancel();
+    _highlightTapTimer = null;
+    _pointerDownHighlightId = null;
+    _highlightPointerDownTime = null;
+  }
+
+  void _onPointerMove(PointerMoveEvent event) {
+    if (_pointerDownHighlightId != null &&
+        _pointerDownPos != null &&
+        (event.localPosition - _pointerDownPos!).distance > kTouchSlop) {
+      _highlightPointerMoved = true;
+    }
+  }
+
+  bool _handleHighlightPointerUp(PointerUpEvent event) {
+    final id = _pointerDownHighlightId;
+    final downTime = _highlightPointerDownTime;
+    if (id == null || downTime == null) return false;
+    _pointerDownHighlightId = null;
+    _highlightPointerDownTime = null;
+    final isTap =
+        !_highlightPointerMoved &&
+        (event.localPosition - _pointerDownPos!).distance < kTouchSlop &&
+        event.timeStamp - downTime < const Duration(milliseconds: 300);
+    if (isTap &&
+        !_isRepeatedTap(event.localPosition) &&
+        !_hasActiveSelection &&
+        _highlightAt(event.position)?.$1 == id) {
+      // Wait until a second tap can no longer turn this into word selection.
+      _highlightTapTimer = Timer(_doubleTapWindow, () {
+        _highlightTapTimer = null;
+        if (!mounted || _hasActiveSelection) return;
+        final hit = _highlightAt(event.position);
+        if (hit != null && hit.$1 == id) {
+          widget.onHighlightTapped?.call(hit.$1, hit.$2);
+        }
+      });
+    }
+    _lastTapPos = event.localPosition;
+    _lastTapTime = DateTime.now();
+    _pointerDownPos = null;
+    _pointerDownTime = null;
+    _pointerDownKind = null;
+    return true;
+  }
+
   // ---------------------------------------------------------------------------
   // Raw pointer detection (taps + swipes — bypasses gesture arena)
   // ---------------------------------------------------------------------------
 
   void _onPointerDown(PointerDownEvent e) {
+    _cancelHighlightTap();
     if (_pageTurnImage != null) return;
     _pointerDownPos = e.localPosition;
     _pointerDownTime = DateTime.now();
@@ -986,6 +1135,11 @@ class EpubNativeViewState extends State<EpubNativeView>
         }
       }
     }
+    if (!_hasActiveSelection && e.buttons == kPrimaryButton) {
+      _pointerDownHighlightId = _highlightAt(e.position)?.$1;
+      _highlightPointerDownTime = e.timeStamp;
+      _highlightPointerMoved = false;
+    }
   }
 
   void _onPointerUp(PointerUpEvent e) {
@@ -1004,6 +1158,7 @@ class EpubNativeViewState extends State<EpubNativeView>
       if (isTap && !_hasActiveSelection) _openLink(link.href, chapterIndex);
       return;
     }
+    if (_handleHighlightPointerUp(e)) return;
 
     if (widget.settings.readingMode == ReadingMode.horizontal &&
         _isTouchPointer(_pointerDownKind)) {
@@ -1057,6 +1212,7 @@ class EpubNativeViewState extends State<EpubNativeView>
   }
 
   void _onPointerSignal(PointerSignalEvent event) {
+    _cancelHighlightTap();
     if (widget.settings.readingMode != ReadingMode.horizontal) return;
     if (event is PointerScrollEvent) {
       if (event.scrollDelta.dy.abs() >= event.scrollDelta.dx.abs() &&
@@ -1071,6 +1227,7 @@ class EpubNativeViewState extends State<EpubNativeView>
   }
 
   void _onPointerPanZoomUpdate(PointerPanZoomUpdateEvent event) {
+    _cancelHighlightTap();
     if (widget.settings.readingMode != ReadingMode.horizontal) return;
     if (event.panDelta.dy.abs() >= event.panDelta.dx.abs() &&
         _scrollablePageAt(event.position)) {
@@ -1149,6 +1306,7 @@ class EpubNativeViewState extends State<EpubNativeView>
   }
 
   void _onTouchHorizontalDragStart(DragStartDetails details) {
+    _cancelHighlightTap();
     _touchHorizontalDragDx = 0;
     _acceptPageDrag =
         _pageTurnImage == null &&
@@ -1246,6 +1404,7 @@ class EpubNativeViewState extends State<EpubNativeView>
   }
 
   void _onScroll() {
+    _cancelHighlightTap();
     if (widget.settings.readingMode != ReadingMode.vertical ||
         _pendingRestore != null ||
         _scrollReportScheduled) {
@@ -1271,6 +1430,7 @@ class EpubNativeViewState extends State<EpubNativeView>
   }
 
   void _onHorizontalPageScroll(_SelectionScopeData scope) {
+    _cancelHighlightTap();
     _scheduleSelectionAnchor();
     if (widget.settings.readingMode != ReadingMode.horizontal ||
         _pageTurnImage != null ||
@@ -3253,8 +3413,10 @@ class EpubNativeViewState extends State<EpubNativeView>
         final paddingH = widget.settings.horizontalPadding;
         final content = Listener(
           onPointerDown: _onPointerDown,
+          onPointerMove: _onPointerMove,
           onPointerUp: _onPointerUp,
           onPointerCancel: (_) {
+            _cancelHighlightTap();
             _pointerDownPos = null;
             _pointerDownTime = null;
             _pointerDownKind = null;
@@ -3475,18 +3637,26 @@ class EpubNativeViewState extends State<EpubNativeView>
       if (retained == null) {
         return Center(child: CircularProgressIndicator(color: _textColor));
       }
-      return Align(
+      final retainedSize = retained.geometry.$1;
+      final retainedWidth = retained.dualPage
+          ? 2 * retainedSize.width / (1 - gapFraction)
+          : retainedSize.width;
+      // Reusing the narrower constraints would rewrap the old page with its
+      // old margins, hiding the saved passage before pagination catches up.
+      return FittedBox(
+        fit: BoxFit.scaleDown,
         alignment: Alignment.bottomCenter,
         child: SizedBox(
-          height: math.min(retained.geometry.$1.height, constraints.maxHeight),
+          width: retainedWidth,
+          height: retainedSize.height,
           child: IgnorePointer(
             child: _buildHorizontalPages(
               0,
               retained.geometry.$2.left,
-              availableWidth,
-              retained.geometry.$1.height,
-              retained.geometry.$1.width,
-              gapWidth,
+              retainedWidth,
+              retainedSize.height,
+              retainedSize.width,
+              retained.dualPage ? retainedWidth * gapFraction : 0,
               retained: retained,
             ),
           ),

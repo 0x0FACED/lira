@@ -170,7 +170,10 @@ Iterable<RenderParagraph> _visibleParagraphs(
     if (render is! RenderParagraph || !render.attached || !render.hasSize) {
       continue;
     }
-    final bounds = render.localToGlobal(Offset.zero) & render.size;
+    final bounds = MatrixUtils.transformRect(
+      render.getTransformTo(null),
+      Offset.zero & render.size,
+    );
     if (bounds.overlaps(viewport)) yield render;
   }
 }
@@ -218,7 +221,10 @@ void _expectFragmentVisible(
             _sourceSelection(paragraph, index, index + fragment.length),
           )
           .map(
-            (box) => box.toRect().shift(paragraph.localToGlobal(Offset.zero)),
+            (box) => MatrixUtils.transformRect(
+              paragraph.getTransformTo(null),
+              box.toRect(),
+            ),
           ),
     );
   }
@@ -1168,6 +1174,387 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(_renderedText(tester).trim(), text);
+  });
+
+  for (final mode in ReadingMode.values) {
+    for (final kind in [PointerDeviceKind.touch, PointerDeviceKind.mouse]) {
+      testWidgets(
+        'saved highlight taps map hyphenated source text in $mode with $kind',
+        (tester) async {
+          final book = ParsedEpub(
+            title: 'Highlight coordinates',
+            author: 'Lira',
+            language: 'en',
+            chapters: [
+              EpubChapter(
+                title: 'Other chapter',
+                fileName: 'other.xhtml',
+                htmlContent: '<p>preceding</p>',
+              ),
+              EpubChapter(
+                title: 'Current chapter',
+                fileName: 'current.xhtml',
+                htmlContent: '<p>associate</p>',
+              ),
+            ],
+            toc: const [],
+            images: const {},
+          );
+          final hits = <(String, Rect)>[];
+          var centerTaps = 0;
+          await tester.pumpWidget(
+            _frame(
+              EpubNativeView(
+                epub: book,
+                initialLocation: EpubLocation.fromPosition(
+                  chapterIndex: 1,
+                  hasExactCharOffset: true,
+                ),
+                settings: ReaderSettings(
+                  readingMode: mode,
+                  enableDualPageSpread: false,
+                  hyphenation: true,
+                ),
+                theme: ThemeData.dark(),
+                highlights: const [
+                  {
+                    'highlightId': 'wrong-chapter',
+                    'editable': true,
+                    'chapterIndex': 0,
+                    'startOffset': 8,
+                    'endOffset': 9,
+                    'color': '#FFEB3B',
+                  },
+                  {
+                    'highlightId': 'saved',
+                    'editable': true,
+                    'chapterIndex': 1,
+                    'startOffset': 8,
+                    'endOffset': 9,
+                    'color': '#42A5F5',
+                  },
+                ],
+                onHighlightTapped: (id, rect) => hits.add((id, rect)),
+                onCenterTapped: () => centerTaps++,
+              ),
+              size: const Size(160, 300),
+            ),
+          );
+          await tester.pumpAndSettle();
+          final paragraph = _paragraph(tester, 'associate');
+          expect(readerDisplayOffset(paragraph.text, 8), greaterThan(8));
+          final glyph = paragraph
+              .getBoxesForSelection(_sourceSelection(paragraph, 8, 9))
+              .single
+              .toRect();
+          final expected = glyph.shift(paragraph.localToGlobal(Offset.zero));
+          await tester.tapAt(expected.center, kind: kind);
+          expect(hits, isEmpty, reason: 'A second tap may select the word');
+          await tester.pump(const Duration(milliseconds: 300));
+          expect(hits.single.$1, 'saved');
+          expect(hits.single.$2, expected);
+          expect(
+            tester
+                .getRect(find.byType(EpubNativeView))
+                .contains(expected.center),
+            isTrue,
+          );
+          expect(centerTaps, 0);
+        },
+      );
+    }
+  }
+
+  testWidgets(
+    'highlight overlap follows paint order and skips synthetic marks',
+    (tester) async {
+      const text = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+      final hits = <String>[];
+      var centerTaps = 0;
+      await tester.pumpWidget(
+        _frame(
+          EpubNativeView(
+            epub: _htmlBook('<p>$text</p>'),
+            settings: const ReaderSettings(),
+            theme: ThemeData.dark(),
+            highlights: const [
+              {
+                'highlightId': 'older',
+                'editable': true,
+                'chapterIndex': 0,
+                'startOffset': 0,
+                'endOffset': 10,
+                'color': '#FFEB3B',
+              },
+              {
+                'highlightId': 'top',
+                'editable': true,
+                'chapterIndex': 0,
+                'startOffset': 4,
+                'endOffset': 14,
+                'color': '#42A5F5',
+              },
+              {
+                'highlightId': 'search',
+                'editable': false,
+                'chapterIndex': 0,
+                'startOffset': 14,
+                'endOffset': 18,
+                'color': '#FFEB3B',
+              },
+              {
+                'highlightId': 'not-explicitly-editable',
+                'chapterIndex': 0,
+                'startOffset': 14,
+                'endOffset': 18,
+                'color': '#42A5F5',
+              },
+            ],
+            onHighlightTapped: (id, _) => hits.add(id),
+            onCenterTapped: () => centerTaps++,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final paragraph = _paragraph(tester, text);
+      Future<void> tap(int index) async {
+        final glyph = paragraph
+            .getBoxesForSelection(_sourceSelection(paragraph, index, index + 1))
+            .single;
+        await tester.tapAt(paragraph.localToGlobal(glyph.toRect().center));
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+
+      await tap(6);
+      expect(hits, ['top']);
+      await tap(16);
+      expect(hits, ['top']);
+      expect(centerTaps, 1);
+      final blank = paragraph.localToGlobal(
+        Offset(paragraph.size.width - 1, paragraph.size.height / 2),
+      );
+      await tester.tapAt(blank);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(hits, ['top']);
+      expect(centerTaps, 2);
+    },
+  );
+
+  for (final action in [
+    'double tap',
+    'long press',
+    'drag',
+    'swipe',
+    'cancel',
+  ]) {
+    testWidgets('$action on a highlight does not edit it', (tester) async {
+      final hits = <String>[];
+      await tester.pumpWidget(
+        _frame(
+          EpubNativeView(
+            epub: _htmlBook('<p>associate ${'readable content ' * 200}</p>'),
+            settings: ReaderSettings(
+              readingMode: action == 'swipe'
+                  ? ReadingMode.horizontal
+                  : ReadingMode.vertical,
+              enableDualPageSpread: false,
+            ),
+            theme: ThemeData.dark(),
+            highlights: const [
+              {
+                'highlightId': 'saved',
+                'editable': true,
+                'chapterIndex': 0,
+                'startOffset': 0,
+                'endOffset': 9,
+                'color': '#FFEB3B',
+              },
+            ],
+            onHighlightTapped: (id, _) => hits.add(id),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final paragraph =
+          _visibleParagraphs(
+            tester,
+            tester.getRect(find.byType(EpubNativeView)),
+          ).firstWhere(
+            (render) => render.text.toPlainText().startsWith('associate'),
+          );
+      final glyph = paragraph
+          .getBoxesForSelection(_sourceSelection(paragraph, 0, 1))
+          .first;
+      final point = paragraph.localToGlobal(glyph.toRect().center);
+      if (action == 'double tap') {
+        await tester.tapAt(point);
+        await tester.pump(const Duration(milliseconds: 80));
+        await tester.tapAt(point);
+      } else {
+        final gesture = await tester.startGesture(point);
+        if (action == 'long press') {
+          await tester.pump(const Duration(milliseconds: 600));
+        } else if (action == 'drag' || action == 'swipe') {
+          await gesture.moveBy(
+            action == 'swipe' ? const Offset(-100, 0) : const Offset(0, -100),
+          );
+          await tester.pump();
+        }
+        if (action == 'cancel') {
+          await gesture.cancel();
+        } else {
+          await gesture.up(
+            timeStamp: action == 'long press'
+                ? const Duration(milliseconds: 600)
+                : Duration.zero,
+          );
+        }
+      }
+      await tester.pumpAndSettle();
+      expect(hits, isEmpty);
+    });
+  }
+
+  testWidgets(
+    'a highlighted internal link opens without editing its highlight',
+    (tester) async {
+      final hits = <String>[];
+      EpubLocation? latest;
+      final book = await _encodedHrefBook();
+      await tester.pumpWidget(
+        _frame(
+          EpubNativeView(
+            epub: book,
+            settings: const ReaderSettings(
+              readingMode: ReadingMode.horizontal,
+              enableDualPageSpread: false,
+            ),
+            theme: ThemeData.dark(),
+            highlights: const [
+              {
+                'highlightId': 'linked-highlight',
+                'editable': true,
+                'chapterIndex': 0,
+                'startOffset': 0,
+                'endOffset': 16,
+                'color': '#FFEB3B',
+              },
+            ],
+            onHighlightTapped: (id, _) => hits.add(id),
+            onLocationChanged: (location, _) => latest = location,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _tapFirstGlyph(tester, 'Open destination');
+      await tester.pumpAndSettle();
+      expect(latest!.chapterIndex, 1);
+      expect(hits, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'continued page highlights use chapter offsets and line anchors',
+    (tester) async {
+      final text = List.generate(
+        100,
+        (index) => '[${index.toString().padLeft(3, '0')}] associate text. ',
+      ).join();
+      final book = _htmlBook('<p>$text</p>');
+      var highlights = <Map<String, dynamic>>[];
+      final hits = <(String, Rect)>[];
+      late StateSetter rebuild;
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setState) {
+            rebuild = setState;
+            return _frame(
+              EpubNativeView(
+                epub: book,
+                initialLocation: EpubLocation.fromPosition(
+                  chapterIndex: 0,
+                  charOffset: text.indexOf('[070]'),
+                  hasExactCharOffset: true,
+                ),
+                settings: const ReaderSettings(
+                  readingMode: ReadingMode.horizontal,
+                  enableDualPageSpread: false,
+                  hyphenation: true,
+                ),
+                theme: ThemeData.dark(),
+                highlights: highlights,
+                onHighlightTapped: (id, rect) => hits.add((id, rect)),
+              ),
+              size: const Size(220, 220),
+            );
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      final viewport = tester.getRect(find.byType(EpubNativeView));
+      final paragraph = _visibleParagraphs(tester, viewport).first;
+      final fragment = paragraph.text.toPlainText();
+      final fragmentStart = text.indexOf(fragment);
+      expect(fragmentStart, greaterThan(0));
+      final localOffset = fragment.lastIndexOf('text');
+      expect(localOffset, greaterThanOrEqualTo(0));
+      rebuild(() {
+        highlights = [
+          {
+            'highlightId': 'continued',
+            'editable': true,
+            'chapterIndex': 0,
+            'startOffset': fragmentStart + localOffset,
+            'endOffset': fragmentStart + localOffset + 4,
+            'color': '#42A5F5',
+          },
+        ];
+      });
+      await tester.pumpAndSettle();
+      final current = _visibleParagraphs(tester, viewport).first;
+      final box = current
+          .getBoxesForSelection(
+            _sourceSelection(current, localOffset, localOffset + 4),
+          )
+          .last
+          .toRect();
+      final expected = box.shift(current.localToGlobal(Offset.zero));
+      await tester.tapAt(expected.center);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(hits.single.$1, 'continued');
+      expect(hits.single.$2, expected.intersect(viewport));
+      expect(hits.single.$2.height, lessThan(current.size.height));
+    },
+  );
+
+  testWidgets('a null highlight callback preserves tap-to-chrome behavior', (
+    tester,
+  ) async {
+    var centerTaps = 0;
+    await tester.pumpWidget(
+      _frame(
+        EpubNativeView(
+          epub: _htmlBook('<p>associate</p>'),
+          settings: const ReaderSettings(),
+          theme: ThemeData.dark(),
+          highlights: const [
+            {
+              'id': 'saved',
+              'editable': true,
+              'chapterIndex': 0,
+              'startOffset': 0,
+              'endOffset': 9,
+              'color': '#FFEB3B',
+            },
+          ],
+          onCenterTapped: () => centerTaps++,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _tapFirstGlyph(tester, 'associate');
+    await tester.pumpAndSettle();
+    expect(centerTaps, 1);
   });
 
   testWidgets('switching to horizontal preserves the current chapter', (

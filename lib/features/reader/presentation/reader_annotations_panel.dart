@@ -559,12 +559,10 @@ class _ReaderAnnotationsPanelState
     final controller = ref.read(
       highlightsControllerProvider(widget.book.id).notifier,
     );
-    showAppDialog<void>(
-      context: context,
-      builder: (_) => _HighlightNoteDialog(
-        initialNote: highlight.note,
-        onSave: (note) => controller.updateNote(highlight.id, note),
-      ),
+    showHighlightNoteEditor(
+      context,
+      initialNote: highlight.note,
+      onSave: (note) => controller.updateNote(highlight.id, note),
     );
   }
 
@@ -813,6 +811,16 @@ class _AnnotationRow extends StatelessWidget {
     ],
   );
 }
+
+Future<void> showHighlightNoteEditor(
+  BuildContext context, {
+  required String? initialNote,
+  required Future<void> Function(String? note) onSave,
+}) => showAppDialog<void>(
+  context: context,
+  builder: (_) =>
+      _HighlightNoteDialog(initialNote: initialNote, onSave: onSave),
+);
 
 class _HighlightNoteDialog extends StatefulWidget {
   const _HighlightNoteDialog({required this.initialNote, required this.onSave});

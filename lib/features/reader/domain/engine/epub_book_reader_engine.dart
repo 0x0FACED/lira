@@ -10,6 +10,7 @@ import '../models/book_search.dart';
 
 class EpubBookReaderEngine implements BookReaderEngine {
   EpubBookReaderEngine({
+    this.supportedFormat = 'epub',
     this.onPositionBeforeProgress,
     this.onPaginatedPageChanged,
     this.paginatedTopPadding,
@@ -33,15 +34,21 @@ class EpubBookReaderEngine implements BookReaderEngine {
       GlobalKey<EpubNativeViewState>();
 
   @override
-  String get supportedFormat => 'epub';
+  final String supportedFormat;
 
   @override
-  Future<void> loadBook(Uint8List bookData) =>
-      _load(() => EpubParser.parse(bookData));
+  Future<void> loadBook(Uint8List bookData) => _load(
+    () => supportedFormat == 'epub'
+        ? EpubParser.parse(bookData)
+        : Fb2Parser.parse(bookData, zipped: supportedFormat == 'fb2.zip'),
+  );
 
-  /// Open a native EPUB without reading or parsing its ZIP on the UI isolate.
-  Future<void> loadBookFile(String path) =>
-      _load(() => EpubParser.parseFile(path));
+  /// Parse local flow-text files without blocking the UI isolate.
+  Future<void> loadBookFile(String path) => _load(
+    () => supportedFormat == 'epub'
+        ? EpubParser.parseFile(path)
+        : Fb2Parser.parseFile(path, zipped: supportedFormat == 'fb2.zip'),
+  );
 
   Future<void> _load(Future<ParsedEpub> Function() parse) async {
     final generation = ++_loadGeneration;
@@ -66,6 +73,7 @@ class EpubBookReaderEngine implements BookReaderEngine {
     onProgressChanged,
     required void Function(String text, BookLocation location) onTextSelected,
     ValueChanged<Rect?>? onSelectionAnchorChanged,
+    void Function(String highlightId, Rect anchor)? onHighlightTapped,
     VoidCallback? onCenterTapped,
     List<Map<String, dynamic>> highlights = const [],
   }) {
@@ -99,6 +107,7 @@ class EpubBookReaderEngine implements BookReaderEngine {
         onTextSelected(text, BookLocation(locator: locator));
       },
       onSelectionAnchorChanged: onSelectionAnchorChanged,
+      onHighlightTapped: onHighlightTapped,
       onCenterTapped: onCenterTapped,
     );
   }

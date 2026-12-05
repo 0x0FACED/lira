@@ -10,6 +10,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../domain/models/book_dto.dart';
+import '../domain/book_format.dart';
 
 bool get _usesNativeShare =>
     defaultTargetPlatform == TargetPlatform.android ||
@@ -62,7 +63,7 @@ Future<void> _exportBook(
   Directory? temporary;
   try {
     final extension = book.format.trim().toLowerCase();
-    if (extension != 'epub' && extension != 'pdf') {
+    if (!isSupportedBookFormat(extension)) {
       showMessage(l10n.bookExportUnsupportedFormat);
       return;
     }
@@ -96,9 +97,13 @@ Future<void> _exportBook(
       return;
     }
     final filename = _exportFilename(book.title, extension);
-    final mime = extension == 'epub'
-        ? 'application/epub+zip'
-        : 'application/pdf';
+    final (mime, uti) = switch (extension) {
+      'epub' => ('application/epub+zip', 'org.idpf.epub-container'),
+      'pdf' => ('application/pdf', 'com.adobe.pdf'),
+      'fb2' => ('application/x-fictionbook+xml', 'public.xml'),
+      'fb2.zip' => ('application/zip', 'public.zip-archive'),
+      _ => throw StateError('Unsupported file format: $extension'),
+    };
     if (_usesNativeShare) {
       // share_plus ignores XFile names/overrides for files with a real path.
       // Its Android implementation copies through the supplied path using its
@@ -132,9 +137,7 @@ Future<void> _exportBook(
             label: extension.toUpperCase(),
             extensions: [extension],
             mimeTypes: [mime],
-            uniformTypeIdentifiers: [
-              extension == 'epub' ? 'org.idpf.epub-container' : 'com.adobe.pdf',
-            ],
+            uniformTypeIdentifiers: [uti],
           ),
         ],
       );

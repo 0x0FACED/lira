@@ -26,6 +26,10 @@ class PdfViewerWidget extends StatefulWidget {
   /// layout/paint, independently of text changes, including scroll and zoom.
   final ValueChanged<Rect?>? onSelectionAnchorChanged;
   final VoidCallback? onCenterTapped;
+
+  /// Opens saved editable highlights at their tapped visible text line.
+  /// Links and native multi-click selection retain precedence.
+  final void Function(String highlightId, Rect anchor)? onHighlightTapped;
   final List<Map<String, dynamic>> highlights;
 
   const PdfViewerWidget({
@@ -39,6 +43,7 @@ class PdfViewerWidget extends StatefulWidget {
     this.onTextSelected,
     this.onSelectionAnchorChanged,
     this.onCenterTapped,
+    this.onHighlightTapped,
     this.highlights = const [],
   });
 
@@ -134,9 +139,12 @@ class _PdfViewerWidgetState extends State<PdfViewerWidget> {
       final color = Color(
         hex.length == 6 ? 0xFF000000 | colorNumber : colorNumber,
       ).withAlpha(90);
+      final id = raw['highlightId'];
+      final editableId =
+          raw['editable'] == true && id is String && id.isNotEmpty ? id : null;
       for (final selection in location.selections) {
         (byPage[selection.pageNumber] ??= []).add(
-          _PageHighlight(selection.rects, color),
+          _PageHighlight(selection.rects, color, editableId),
         );
       }
     }
@@ -314,6 +322,7 @@ class _PdfViewerWidgetState extends State<PdfViewerWidget> {
     clearSelection(position);
     _selectionDelegate.resetEdges();
     if (tappedLink == null) {
+      if (hit != null && _openHighlightAt(hit)) return;
       widget.onCenterTapped?.call();
       return;
     }
@@ -331,6 +340,50 @@ class _PdfViewerWidgetState extends State<PdfViewerWidget> {
         url.host.isNotEmpty) {
       await launchUrl(url, mode: LaunchMode.externalApplication);
     }
+  }
+
+  bool _openHighlightAt(PdfPageHitTestResult hit) {
+    final onTapped = widget.onHighlightTapped;
+    final highlights = _highlightsByPage[hit.page.pageNumber];
+    if (onTapped == null || highlights == null) return false;
+    // Later entries paint last; hit-test editable highlights in that order.
+    for (var index = highlights.length - 1; index >= 0; index--) {
+      final highlight = highlights[index];
+      final id = highlight.editableId;
+      if (id == null) continue;
+      for (
+        var rectIndex = highlight.rects.length - 1;
+        rectIndex >= 0;
+        rectIndex--
+      ) {
+        final rect = highlight.rects[rectIndex];
+        if (!rect.containsPoint(hit.offset)) continue;
+        final documentRect = _controller.calcRectForRectInsidePage(
+          pageNumber: hit.page.pageNumber,
+          rect: rect,
+        );
+        final topLeft = _controller.documentToGlobal(documentRect.topLeft);
+        final bottomRight = _controller.documentToGlobal(
+          documentRect.bottomRight,
+        );
+        final renderBox = _controller.renderBox;
+        if (topLeft == null || bottomRight == null || renderBox == null) {
+          return false;
+        }
+        final viewport = MatrixUtils.transformRect(
+          renderBox.getTransformTo(null),
+          Offset.zero & _controller.viewSize,
+        ).intersect(Offset.zero & MediaQuery.sizeOf(context));
+        final anchor = Rect.fromPoints(
+          topLeft,
+          bottomRight,
+        ).intersect(viewport);
+        if (!anchor.isFinite || anchor.isEmpty) return false;
+        onTapped(id, anchor);
+        return true;
+      }
+    }
+    return false;
   }
 
   void _observePointerCancel(PointerCancelEvent event) {
@@ -639,8 +692,10 @@ class _PdfTextSelectionDelegate extends StaticSelectionContainerDelegate {
 }
 
 class _PageHighlight {
-  _PageHighlight(this.rects, Color color) : paint = (Paint()..color = color);
+  _PageHighlight(this.rects, Color color, this.editableId)
+    : paint = (Paint()..color = color);
 
   final List<PdfRect> rects;
   final Paint paint;
+  final String? editableId;
 }

@@ -3,6 +3,7 @@ import 'package:pdf_engine/pdf_engine.dart';
 
 import '../../../core/formatters.dart';
 import '../../../l10n/app_localizations.dart';
+import '../domain/book_format.dart';
 import '../domain/models/book_dto.dart';
 
 /// Library page coordinates, not the reader's viewport-dependent pagination.
@@ -16,7 +17,7 @@ BookPageProgress? bookPageProgress({
 }) {
   final total = book.pageCount;
   if (total <= 0) return null;
-  final format = book.format.toLowerCase();
+  final format = book.format.trim().toLowerCase();
   if (format == 'pdf') {
     final page = location == null
         ? null
@@ -27,13 +28,14 @@ BookPageProgress? bookPageProgress({
       approximate: false,
     );
   }
-  // EPUB's imported page count is itself an estimate. Its locator stores content
-  // offsets, not stable page numbers; only actual reading progress may estimate
+  // Reflowable books' imported page counts are estimates. Their locators store
+  // content offsets, not stable pages; only actual reading progress may estimate
   // the corresponding page. A manual completion marker never enters this API.
-  final current = format == 'epub' && percentage?.isFinite == true
+  final reflowable = isReflowableBookFormat(format);
+  final current = reflowable && percentage?.isFinite == true
       ? (percentage!.clamp(0.0, 100.0) * total / 100).ceil().clamp(1, total)
       : null;
-  return (current: current, total: total, approximate: format == 'epub');
+  return (current: current, total: total, approximate: reflowable);
 }
 
 String _joinBookProgressLabel(String? pages, String? percentage) {

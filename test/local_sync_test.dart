@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:archive/archive.dart';
+import 'package:cryptography/cryptography.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -46,13 +47,16 @@ class _Library {
     String id,
     List<int> bytes, {
     bool saved = true,
+    String format = 'epub',
   }) async {
-    final file = await File('${directory.path}/$id.epub').writeAsBytes(bytes);
+    final file = await File(
+      '${directory.path}/$id.$format',
+    ).writeAsBytes(bytes);
     final book = BookDto(
       id: id,
       title: 'Book $id',
       author: 'Reader',
-      format: 'epub',
+      format: format,
       createdAt: DateTime.utc(2026),
       fileUrl: file.path,
       fileSizeBytes: bytes.length,
@@ -94,6 +98,174 @@ List<int> _epub(String text, {bool large = false}) {
   return ZipEncoder().encode(archive)!;
 }
 
+List<int> _fb2(String text, {bool zipped = false}) {
+  final bytes = utf8.encode(
+    '<?xml version="1.0" encoding="UTF-8"?>'
+    '<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0">'
+    '<description><title-info><book-title>Book</book-title>'
+    '<lang>en</lang></title-info></description>'
+    '<body><section><p>$text</p></section></body></FictionBook>',
+  );
+  if (!zipped) return bytes;
+  final archive = Archive()
+    ..addFile(ArchiveFile('book.fb2', bytes.length, bytes));
+  return ZipEncoder().encode(archive)!;
+}
+
+/// Minimal protocol-v1 endpoint, independent of the service's negotiation.
+/// It deliberately does not implement FB2 support.
+class _LegacyWirePeer {
+  _LegacyWirePeer(this.server, this.invite, this.ownId, this.peerId);
+
+  final HttpServer server;
+  final Map<String, dynamic> invite;
+  final String ownId;
+  final String peerId;
+  final client = HttpClient()..findProxy = ((_) => 'DIRECT');
+  static final cipher = AesGcm.with256bits();
+  int sequence = 0;
+
+  static Future<_LegacyWirePeer> create({String? invitation}) async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final invite = invitation == null
+        ? <String, dynamic>{
+            'v': 1,
+            'a': InternetAddress.loopbackIPv4.address,
+            'p': server.port,
+            'k': base64Url.encode(List<int>.generate(32, (i) => i)),
+            's': 'SSSSSSSSSSSSSSSSSSSSSS',
+            'h': 'HHHHHHHHHHHHHHHHHHHHHH',
+            'e': DateTime.now()
+                .add(const Duration(minutes: 5))
+                .millisecondsSinceEpoch,
+          }
+        : jsonDecode(
+                utf8.decode(
+                  base64Url.decode(
+                    base64Url.normalize(invitation.substring(10)),
+                  ),
+                ),
+              )
+              as Map<String, dynamic>;
+    const clientId = 'LLLLLLLLLLLLLLLLLLLLLL';
+    return _LegacyWirePeer(
+      server,
+      invite,
+      invitation == null ? invite['h'] as String : clientId,
+      invitation == null ? clientId : invite['h'] as String,
+    );
+  }
+
+  String get invitation =>
+      'lira-sync:${base64Url.encode(utf8.encode(jsonEncode(invite))).replaceAll('=', '')}';
+
+  List<int> _aad(
+    String path,
+    String id,
+    String sender,
+    String recipient, {
+    required bool response,
+  }) => utf8.encode(
+    jsonEncode([
+      1,
+      invite['s'],
+      'POST',
+      path,
+      id,
+      sender,
+      recipient,
+      response ? 'response' : 'request',
+      null,
+    ]),
+  );
+
+  Future<List<int>> _seal(Map<String, dynamic> value, List<int> aad) async {
+    final box = await cipher.encrypt(
+      utf8.encode(jsonEncode(value)),
+      secretKey: SecretKey(base64Url.decode(invite['k'] as String)),
+      aad: aad,
+    );
+    return [...box.nonce, ...box.cipherText, ...box.mac.bytes];
+  }
+
+  Future<Map<String, dynamic>> _open(
+    Stream<List<int>> stream,
+    List<int> aad,
+  ) async {
+    final bytes = await stream.fold<List<int>>(
+      [],
+      (all, part) => all..addAll(part),
+    );
+    final plain = await cipher.decrypt(
+      SecretBox(
+        bytes.sublist(12, bytes.length - 16),
+        nonce: bytes.sublist(0, 12),
+        mac: Mac(bytes.sublist(bytes.length - 16)),
+      ),
+      secretKey: SecretKey(base64Url.decode(invite['k'] as String)),
+      aad: aad,
+    );
+    return jsonDecode(utf8.decode(plain)) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> request(
+    String path,
+    Map<String, dynamic> value,
+  ) async {
+    final id = base64Url
+        .encode(List<int>.filled(16, ++sequence))
+        .replaceAll('=', '');
+    final request = await client.postUrl(
+      Uri(
+        scheme: 'http',
+        host: invite['a'] as String,
+        port: invite['p'] as int,
+        path: path,
+      ),
+    );
+    request.headers.set('x-lira-peer', ownId);
+    request.headers.set('x-lira-request', id);
+    request.add(
+      await _seal(value, _aad(path, id, ownId, peerId, response: false)),
+    );
+    final response = await request.close().timeout(const Duration(seconds: 5));
+    expect(response.statusCode, HttpStatus.ok);
+    return _open(response, _aad(path, id, peerId, ownId, response: true));
+  }
+
+  Future<Map<String, dynamic>> readRequest(HttpRequest request) => _open(
+    request,
+    _aad(
+      request.uri.path,
+      request.headers.value('x-lira-request')!,
+      request.headers.value('x-lira-peer')!,
+      ownId,
+      response: false,
+    ),
+  );
+
+  Future<void> respond(HttpRequest request, Map<String, dynamic> value) async {
+    request.response.add(
+      await _seal(
+        value,
+        _aad(
+          request.uri.path,
+          request.headers.value('x-lira-request')!,
+          ownId,
+          request.headers.value('x-lira-peer')!,
+          response: true,
+        ),
+      ),
+    );
+    await request.response.close();
+  }
+
+  Future<void> close() async {
+    client.close(force: true);
+    await server.close(force: true);
+  }
+}
+
 Future<void> _waitFor(bool Function() predicate) async {
   final end = DateTime.now().add(const Duration(seconds: 10));
   while (!predicate()) {
@@ -116,6 +288,52 @@ class _NoExternalNetwork extends HttpOverrides {
       throw StateError('Global proxy must not be used for LAN');
 }
 
+Future<void> _addReadingData(_Library library, String bookId) async {
+  await library.highlights.saveHighlight(
+    HighlightDto(
+      id: 'quote-$bookId',
+      bookId: bookId,
+      text: 'Selected text',
+      note: 'Offline note',
+      color: '#AABBCC',
+      location: _locator,
+      createdAt: DateTime.utc(2026),
+    ),
+  );
+  await library.bookmarks.saveBookmark(
+    BookmarkDto(
+      id: 'mark-$bookId',
+      bookId: bookId,
+      location: _locator,
+      percentage: 35,
+      createdAt: DateTime.utc(2026),
+    ),
+  );
+  await library.progress.saveProgress(
+    ReadingProgressDto(
+      bookId: bookId,
+      percentage: 35,
+      location: _locator,
+      updatedAt: DateTime.utc(2026),
+    ),
+  );
+}
+
+Future<SyncSnapshot> _mixedLibrary(_Library library) async {
+  await library.import('ordinary', _epub('Ordinary EPUB'));
+  await library.import('plain', _fb2('Plain FB2'), format: 'fb2');
+  await library.import(
+    'zipped',
+    _fb2('Zipped FB2', zipped: true),
+    format: 'fb2.zip',
+  );
+  for (final id in ['ordinary', 'plain', 'zipped']) {
+    await _addReadingData(library, id);
+    await library.bookmarks.deleteBookmark('mark-$id');
+  }
+  return library.store.snapshot();
+}
+
 void main() {
   late Directory root;
   late _Library a;
@@ -131,6 +349,207 @@ void main() {
     await b.database.close();
     await root.delete(recursive: true);
   });
+
+  test(
+    'new peers exchange original FB2 and FB2.ZIP with all reading data',
+    () async {
+      final plain = _fb2('Привет, reader');
+      final zipped = _fb2('Compressed book', zipped: true);
+      await a.import('plain', plain, format: 'fb2');
+      await b.import('zipped', zipped, format: 'fb2.zip');
+      await _addReadingData(a, 'plain');
+      await _addReadingData(b, 'zipped');
+      final originalHashes = {
+        ...(await a.store.snapshot()).records
+            .where((r) => r.kind == 'book')
+            .map((r) => r.bookHash),
+        ...(await b.store.snapshot()).records
+            .where((r) => r.kind == 'book')
+            .map((r) => r.bookHash),
+      };
+      final host = _service(a);
+      final peer = _service(b);
+      addTearDown(host.close);
+      addTearDown(peer.close);
+      await host.host();
+      final join = peer.connect(host.invitation!);
+      await _waitFor(() => host.phase == LocalSyncPhase.awaitingApproval);
+      await host.approve();
+      await join;
+      expect(host.phase, LocalSyncPhase.complete, reason: host.error);
+      expect(peer.phase, LocalSyncPhase.complete, reason: peer.error);
+      for (final library in [a, b]) {
+        final books = await library.books.getAllBooks();
+        expect(books.map((book) => book.format).toSet(), {'fb2', 'fb2.zip'});
+        for (final book in books) {
+          expect(book.fileUrl, endsWith('.${book.format}'));
+          final bytes = book.format == 'fb2' ? plain : zipped;
+          expect(await File(book.fileUrl!).readAsBytes(), bytes);
+          expect(book.fileSizeBytes, bytes.length);
+          final highlight = (await library.highlights.getHighlightsForBook(
+            book.id,
+          )).single;
+          expect(highlight.note, 'Offline note');
+          expect(highlight.color, '#AABBCC');
+          expect(highlight.location, _locator);
+          final bookmark = (await library.bookmarks.getBookmarksForBook(
+            book.id,
+          )).single;
+          expect(bookmark.location, _locator);
+          expect(bookmark.percentage, 35);
+          final progress = (await library.progress.getProgress(book.id))!;
+          expect(progress.location, _locator);
+          expect(progress.percentage, 35);
+        }
+        expect(
+          (await library.store.snapshot()).records
+              .where((r) => r.kind == 'book')
+              .map((r) => r.bookHash)
+              .toSet(),
+          originalHashes,
+        );
+      }
+      expect((await a.receive(b)).totalChanges, 0);
+      expect((await b.receive(a)).totalChanges, 0);
+    },
+  );
+
+  test(
+    'legacy filtering retains EPUB history but drops FB2 and orphan records',
+    () async {
+      final snapshot = await _mixedLibrary(a);
+      final legacy = snapshot.forPeer(supportsFb2: false);
+      final epubHash = snapshot.records
+          .singleWhere((r) => r.kind == 'book' && r.payload['format'] == 'epub')
+          .bookHash;
+      expect(legacy.records.map((r) => r.bookHash).toSet(), {epubHash});
+      expect(legacy.records.map((r) => r.kind).toSet(), {
+        'book',
+        'highlight',
+        'bookmark',
+        'progress',
+      });
+      expect(
+        legacy.records.singleWhere((r) => r.kind == 'bookmark').deleted,
+        isTrue,
+      );
+      expect(snapshot.forPeer(supportsFb2: true), same(snapshot));
+      final orphans = SyncSnapshot(
+        records: [...snapshot.records.where((r) => r.kind != 'book')],
+      );
+      expect(orphans.forPeer(supportsFb2: false).records, isEmpty);
+      final json = snapshot.toJson();
+      final books = (json['records'] as List).cast<Map<String, dynamic>>();
+      final zipped = books.singleWhere(
+        (r) =>
+            r['kind'] == 'book' && (r['payload'] as Map)['format'] == 'fb2.zip',
+      );
+      (zipped['payload'] as Map)['format'] = ' FB2.ZIP ';
+      expect(
+        SyncSnapshot.fromJson(json).records
+            .singleWhere(
+              (r) => r.bookHash == zipped['bookHash'] && r.kind == 'book',
+            )
+            .payload['format'],
+        'fb2.zip',
+      );
+      (zipped['payload'] as Map)['format'] = 'zip';
+      expect(() => SyncSnapshot.fromJson(json), throwsFormatException);
+    },
+  );
+
+  for (final capability in [null, false, 'true', 1]) {
+    test(
+      'new host filters files and merged response for legacy pair capability $capability',
+      () async {
+        final original = await _mixedLibrary(a);
+        final epubHash = original.records
+            .singleWhere(
+              (r) => r.kind == 'book' && r.payload['format'] == 'epub',
+            )
+            .bookHash;
+        final host = _service(a);
+        addTearDown(host.close);
+        await host.host();
+        final legacy = await _LegacyWirePeer.create(
+          invitation: host.invitation,
+        );
+        addTearDown(legacy.close);
+        final pairing = legacy.request('/pair', {
+          'name': 'Legacy',
+          'port': legacy.server.port,
+          if (capability != null) 'fb2': capability,
+        });
+        await _waitFor(() => host.phase == LocalSyncPhase.awaitingApproval);
+        await host.approve();
+        expect((await pairing)['fb2'], isTrue);
+        for (final record in original.records.where(
+          (r) => r.kind == 'book' && r.payload['format'] != 'epub',
+        )) {
+          expect(await legacy.request('/book', {'hash': record.bookHash}), {
+            'error': 'unauthorized',
+          });
+        }
+        final response = await legacy.request('/exchange', {
+          'snapshot': const SyncSnapshot(records: []).toJson(),
+        });
+        final snapshot = SyncSnapshot.fromJson(
+          response['snapshot'] as Map<String, dynamic>,
+        );
+        expect(snapshot.records.map((r) => r.bookHash).toSet(), {epubHash});
+        expect(
+          snapshot.toJson(),
+          original.forPeer(supportsFb2: false).toJson(),
+        );
+        await legacy.request('/done', {});
+        await _waitFor(() => host.phase == LocalSyncPhase.complete);
+        expect((await a.books.getAllBooks()).length, 3);
+      },
+    );
+
+    test(
+      'new connector filters manifest for legacy pair response $capability',
+      () async {
+        final original = await _mixedLibrary(a);
+        final legacy = await _LegacyWirePeer.create();
+        addTearDown(legacy.close);
+        final requests = StreamIterator(legacy.server);
+        addTearDown(requests.cancel);
+        final serving = () async {
+          for (final path in ['/pair', '/exchange', '/done']) {
+            expect(await requests.moveNext(), isTrue);
+            final request = requests.current;
+            expect(request.uri.path, path);
+            final payload = await legacy.readRequest(request);
+            switch (path) {
+              case '/pair':
+                expect(payload['fb2'], isTrue);
+                await legacy.respond(request, {
+                  'name': 'Legacy',
+                  if (capability != null) 'fb2': capability,
+                });
+              case '/exchange':
+                expect(
+                  payload['snapshot'],
+                  original.forPeer(supportsFb2: false).toJson(),
+                );
+                await legacy.respond(request, {
+                  'snapshot': const SyncSnapshot(records: []).toJson(),
+                });
+              case '/done':
+                await legacy.respond(request, {});
+            }
+          }
+        }();
+        final peer = _service(a);
+        addTearDown(peer.close);
+        await peer.connect(legacy.invitation);
+        await serving.timeout(const Duration(seconds: 10));
+        expect(peer.phase, LocalSyncPhase.complete, reason: peer.error);
+        expect((await a.books.getAllBooks()).length, 3);
+      },
+    );
+  }
 
   test(
     'same file under different IDs merges notes and newer lower progress without duplicate books',
@@ -227,14 +646,14 @@ void main() {
       await b.receive(a);
       final bookB = (await b.books.getAllBooks()).single;
       await b.highlights.updateHighlightNote('edited', 'New note from B');
+      await b.highlights.updateHighlightColor('edited', '#42A5F5');
       await a.highlights.deleteHighlight('deleted');
       await a.bookmarks.deleteBookmark('mark-a');
       await a.receive(b);
       await b.receive(a);
-      expect(
-        (await a.highlights.getHighlightsForBook('a')).single.note,
-        'New note from B',
-      );
+      final edited = (await a.highlights.getHighlightsForBook('a')).single;
+      expect(edited.note, 'New note from B');
+      expect(edited.color, '#42A5F5');
       expect(
         (await b.highlights.getHighlightsForBook(bookB.id)).single.id,
         'edited',

@@ -155,6 +155,69 @@ void main() {
     variant: desktopPlatform,
   );
 
+  for (final (format, mime, uti) in [
+    ('fb2', 'application/x-fictionbook+xml', 'public.xml'),
+    ('fb2.zip', 'application/zip', 'public.zip-archive'),
+  ]) {
+    testWidgets(
+      'desktop exports original $format bytes and preserves its complete suffix',
+      (tester) async {
+        selector.path = p.join(directory.path, 'saved.$format');
+        await exportFromButton(
+          tester,
+          selectedBook: book.copyWith(
+            title: 'Offline story.${format.toUpperCase()}',
+            format: ' ${format.toUpperCase()} ',
+          ),
+        );
+        expect(selector.suggestedName, 'Offline story.$format');
+        expect(selector.types!.single.extensions, [format]);
+        expect(selector.types!.single.mimeTypes, [mime]);
+        expect(selector.types!.single.uniformTypeIdentifiers, [uti]);
+        await tester.runAsync(() async {
+          expect(await File(selector.path!).readAsBytes(), bytes);
+          expect(await source.readAsBytes(), bytes);
+        });
+      },
+      variant: desktopPlatform,
+    );
+
+    testWidgets(
+      'clipboard preserves $format bytes and its complete suffix',
+      (tester) async {
+        await exportFromButton(
+          tester,
+          selectedBook: book.copyWith(title: 'Offline story', format: format),
+          clipboard: true,
+        );
+        expect(p.basename(copiedFile!), 'Offline story.$format');
+        await tester.runAsync(() async {
+          expect(await File(copiedFile!).readAsBytes(), bytes);
+          expect(await source.readAsBytes(), bytes);
+        });
+      },
+      variant: desktopPlatform,
+    );
+
+    for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+      testWidgets(
+        '$platform shares original $format bytes with its complete suffix',
+        (tester) async {
+          await exportFromButton(
+            tester,
+            selectedBook: book.copyWith(title: 'Offline story', format: format),
+          );
+          expect(p.basename(sharePath!), 'Offline story.$format');
+          expect(sharedBytes, bytes);
+          expect(shared!['mimeTypes'], [mime]);
+          expect(selector.calls, 0);
+          expect(find.byType(SnackBar), findsNothing);
+        },
+        variant: TargetPlatformVariant({platform}),
+      );
+    }
+  }
+
   testWidgets(
     'copy to clipboard keeps a readably named file available after completion',
     (tester) async {

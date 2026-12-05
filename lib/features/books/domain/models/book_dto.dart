@@ -9,7 +9,7 @@ abstract class BookDto with _$BookDto {
     required String id,
     required String title,
     @Default('') String author,
-    required String format, // epub, pdf
+    required String format, // epub, pdf, fb2, fb2.zip
     String? coverUrl,
     String? fileUrl,
     required DateTime createdAt,

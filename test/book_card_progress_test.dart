@@ -69,6 +69,27 @@ void main() {
     expect(bookPageProgress(book: book(total: 0), percentage: 15), isNull);
   });
 
+  for (final format in ['fb2', 'fb2.zip', ' FB2.ZIP ']) {
+    test('$format page coordinates are reflowable estimates', () {
+      final fb2 = book(format: format, total: 200);
+      expect(bookPageProgress(book: fb2, percentage: 15), (
+        current: 30,
+        total: 200,
+        approximate: true,
+      ));
+      expect(bookPageProgress(book: fb2), (
+        current: null,
+        total: 200,
+        approximate: true,
+      ));
+      expect(bookPageProgress(book: fb2, percentage: double.nan), (
+        current: null,
+        total: 200,
+        approximate: true,
+      ));
+    });
+  }
+
   for (final compact in [false, true]) {
     for (final width in compact ? [160.0, 312.0] : [72.0, 88.0, 136.0, 300.0]) {
       for (final scale in [0.8, 1.0, 2.0, 2.5]) {

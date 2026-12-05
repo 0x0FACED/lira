@@ -60,6 +60,12 @@ class _HighlightsStore implements HighlightsLocalRepository {
   }
 
   @override
+  Future<void> updateHighlightColor(String id, String color) async {
+    final highlight = values[id];
+    if (highlight != null) values[id] = highlight.copyWith(color: color);
+  }
+
+  @override
   Future<void> deleteHighlight(String id) async {
     values.remove(id);
   }
@@ -252,6 +258,10 @@ void main() {
   late _BookmarksStore bookmarks;
   late BookDto readable;
   late BookDto corrupt;
+  late BookDto plainFb2;
+  late BookDto zippedFb2;
+  const fb2Passage =
+      'The footbridge crosses the narrow river before turning toward the old mill.';
 
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
@@ -304,6 +314,31 @@ void main() {
       format: 'epub',
       fileUrl: invalid.path,
       createdAt: DateTime(2026),
+    );
+    const fb2Markup =
+        '''<?xml version="1.0" encoding="utf-8"?>
+<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0">
+  <description><title-info><book-title>River walk</book-title><lang>en</lang></title-info></description>
+  <body><section><title><p>The river</p></title><p>$fb2Passage</p></section>
+  <section><title><p>The mill</p></title><p>The mill is closed for winter.</p></section></body>
+</FictionBook>''';
+    final fb2Bytes = utf8.encode(fb2Markup);
+    final fb2File = File('${directory.path}/river.fb2')
+      ..writeAsBytesSync(fb2Bytes);
+    final fb2Zip = Archive()
+      ..addFile(ArchiveFile('nested/river.fb2', fb2Bytes.length, fb2Bytes));
+    final zipFile = File('${directory.path}/river.fb2.zip')
+      ..writeAsBytesSync(ZipEncoder().encode(fb2Zip)!);
+    plainFb2 = readable.copyWith(
+      id: 'plain-fb2',
+      title: 'River walk',
+      format: 'fb2',
+      fileUrl: fb2File.path,
+    );
+    zippedFb2 = plainFb2.copyWith(
+      id: 'zipped-fb2',
+      format: 'fb2.zip',
+      fileUrl: zipFile.path,
     );
   });
 
@@ -846,6 +881,164 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
     await tester.pumpAndSettle();
     expect(tester.widget<Text>(folio).semanticsLabel, 'Page 1');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a raw FB2 opens with working chapter navigation', (
+    tester,
+  ) async {
+    await _open(tester, plainFb2);
+    expect(
+      _visibleParagraphs(tester).map((line) => line.$1),
+      contains(fb2Passage),
+    );
+    await _showControls(tester);
+    await tester.tap(find.byIcon(Icons.format_list_bulleted));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(of: find.byType(Drawer), matching: find.text('The mill')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widgetList<RichText>(find.byType(RichText))
+          .map((text) => text.text.toPlainText()),
+      contains('The mill is closed for winter.'),
+    );
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    final panel = find.byType(ReaderSearchPanel);
+    await tester.enterText(
+      find.descendant(of: panel, matching: find.byType(TextField)),
+      'narrow river',
+    );
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+    final match = find.descendant(of: panel, matching: find.byType(ListTile));
+    expect(match, findsOneWidget);
+    await tester.tap(match);
+    await tester.pumpAndSettle();
+    expect(
+      _visibleParagraphs(tester).map((line) => line.$1),
+      contains(fb2Passage),
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('edit the saved highlight directly in a paginated FB2.ZIP', (
+    tester,
+  ) async {
+    await sharedPrefs.setString(
+      'reader_settings',
+      jsonEncode(
+        const ReaderSettings(readingMode: ReadingMode.horizontal).toJson(),
+      ),
+    );
+    final parsed = await tester.runAsync(
+      () async => Fb2Parser.parse(
+        await File(zippedFb2.fileUrl!).readAsBytes(),
+        zipped: true,
+      ),
+    );
+    final first = parsed!.chapters.first;
+    final paragraph =
+        contentLeaves(
+          XhtmlParser(
+            html: first.htmlContent,
+            images: parsed.images,
+            documentPath: first.fileName,
+            baseStyle: const TextStyle(),
+          ).parse(),
+        ).whereType<TextBlock>().firstWhere(
+          (block) => block.span.toPlainText() == fb2Passage,
+        );
+    final highlight = HighlightDto(
+      id: 'river-highlight',
+      bookId: zippedFb2.id,
+      text: fb2Passage,
+      location: EpubCfi(
+        spineIndex: 0,
+        startOffset: paragraph.charStart,
+        endOffset: paragraph.charEnd,
+        hasExactCharOffset: true,
+      ).toJson(),
+      color: '#FFEB3B',
+      createdAt: DateTime(2026),
+    );
+    highlights.values[highlight.id] = highlight;
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await _open(tester, zippedFb2);
+    final book = find.byType(EpubNativeView);
+    final originalArea = tester.getRect(book);
+    final menu = find.byKey(const ValueKey('reader-highlight-actions'));
+    Finder action(String label) =>
+        find.descendant(of: menu, matching: find.byTooltip(label));
+    Offset glyph(int offset) {
+      final render = find
+          .descendant(of: book, matching: find.byType(RichText))
+          .evaluate()
+          .map((element) => element.renderObject)
+          .whereType<RenderParagraph>()
+          .firstWhere((render) => render.text.toPlainText() == fb2Passage);
+      return render.localToGlobal(
+        render
+            .getBoxesForSelection(
+              TextSelection(
+                baseOffset: readerDisplayOffset(render.text, offset),
+                extentOffset: readerDisplayOffset(render.text, offset + 1),
+              ),
+            )
+            .first
+            .toRect()
+            .center,
+      );
+    }
+
+    Future<void> openAt(int offset) async {
+      await tester.tapAt(glyph(offset));
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+      expect(menu, findsOneWidget);
+    }
+
+    await openAt(4);
+    expect(tester.getRect(menu).intersect(originalArea).height, greaterThan(0));
+    expect(tester.getRect(menu).contains(glyph(4)), isFalse);
+    await tester.tapAt(originalArea.center);
+    await tester.pumpAndSettle();
+    expect(menu, findsNothing);
+    await openAt(4);
+    await tester.tap(action('Highlight color: Blue'));
+    await tester.pumpAndSettle();
+    expect(
+      highlights.values.values.single,
+      highlight.copyWith(color: '#42A5F5'),
+    );
+    await tester.tap(action('Add note'));
+    await tester.pumpAndSettle();
+    final dialog = find.byType(AlertDialog);
+    await tester.enterText(
+      find.descendant(of: dialog, matching: find.byType(TextField)),
+      'Cross here on the way back.',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.pumpAndSettle();
+    expect(highlights.values.values.single.note, 'Cross here on the way back.');
+    await openAt(18);
+    expect(action('Edit note'), findsOneWidget);
+    await tester.tap(action('Delete highlight'));
+    await tester.pumpAndSettle();
+    expect(highlights.values.containsKey(highlight.id), isTrue);
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+    expect(highlights.values, isEmpty);
+    expect(menu, findsNothing);
+    expect(tester.getRect(book), originalArea);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

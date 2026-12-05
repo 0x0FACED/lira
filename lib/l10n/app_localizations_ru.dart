@@ -174,7 +174,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get bookExportUnsupportedFormat =>
-      'Можно экспортировать только книги в EPUB и PDF.';
+      'Можно экспортировать только книги в EPUB, PDF, FB2 и FB2.ZIP.';
 
   @override
   String get bookExportSameFile =>
@@ -698,6 +698,35 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get highlightText => 'Выделить';
+
+  @override
+  String get readerHighlightActions => 'Действия с выделением';
+
+  @override
+  String readerHighlightColor(String color) {
+    return 'Цвет выделения: $color';
+  }
+
+  @override
+  String get readerHighlightDefault => 'По умолчанию';
+
+  @override
+  String get readerHighlightYellow => 'Жёлтый';
+
+  @override
+  String get readerHighlightGreen => 'Зелёный';
+
+  @override
+  String get readerHighlightBlue => 'Голубой';
+
+  @override
+  String get readerHighlightPink => 'Розовый';
+
+  @override
+  String get readerDeleteHighlight => 'Удалить выделение';
+
+  @override
+  String get readerDeleteHighlightConfirm => 'Удалить это выделение?';
 
   @override
   String get tableOfContentsUnavailable => 'Оглавление недоступно';

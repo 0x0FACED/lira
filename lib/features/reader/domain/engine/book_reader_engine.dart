@@ -24,6 +24,7 @@ abstract class BookReaderEngine {
     onProgressChanged,
     required void Function(String text, BookLocation location) onTextSelected,
     ValueChanged<Rect?>? onSelectionAnchorChanged,
+    void Function(String highlightId, Rect anchor)? onHighlightTapped,
     VoidCallback? onCenterTapped,
     List<Map<String, dynamic>> highlights = const [],
   });

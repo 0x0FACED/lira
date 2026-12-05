@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../../core/theme/app_tokens.dart';
 import '../../../../l10n/app_localizations.dart';
@@ -30,24 +31,29 @@ class BookCover extends StatelessWidget {
   }
 
   Widget _buildArtwork(BuildContext context) {
-    final path = book.coverUrl;
-    if (path != null && path.isNotEmpty) {
-      return Image.file(
-        File(path),
-        fit: BoxFit.cover,
-        alignment: Alignment.topCenter,
-        excludeFromSemantics: true,
-        errorBuilder: (context, error, stackTrace) => TypographicBookCover(
-          title: book.title,
-          author: book.author,
-          format: book.format,
-        ),
-      );
-    }
-    return TypographicBookCover(
+    Widget fallback() => TypographicBookCover(
       title: book.title,
       author: book.author,
       format: book.format,
+    );
+    final path = book.coverUrl;
+    if (path == null || path.isEmpty) return fallback();
+    final file = File(path);
+    if (path.endsWith('.svg')) {
+      return SvgPicture.file(
+        file,
+        fit: BoxFit.cover,
+        alignment: Alignment.topCenter,
+        excludeFromSemantics: true,
+        errorBuilder: (_, _, _) => fallback(),
+      );
+    }
+    return Image.file(
+      file,
+      fit: BoxFit.cover,
+      alignment: Alignment.topCenter,
+      excludeFromSemantics: true,
+      errorBuilder: (_, _, _) => fallback(),
     );
   }
 }

@@ -1,3 +1,5 @@
+import '../../books/domain/book_format.dart';
+
 /// Portable library data. Positions are opaque engine locators, never rewritten.
 class SyncRecord {
   const SyncRecord({
@@ -57,8 +59,8 @@ class SyncRecord {
         case 'book':
           payload['title'] = _string(raw, 'title', max: 16384, empty: true);
           payload['author'] = _string(raw, 'author', max: 16384, empty: true);
-          final format = _string(raw, 'format', max: 4);
-          if (format != 'epub' && format != 'pdf') {
+          final format = _string(raw, 'format', max: 32).trim().toLowerCase();
+          if (!isSupportedBookFormat(format)) {
             throw const FormatException('Unsupported synced book format');
           }
           payload['format'] = format;
@@ -116,6 +118,26 @@ class SyncRecord {
 class SyncSnapshot {
   const SyncSnapshot({required this.records});
   final List<SyncRecord> records;
+
+  /// Older protocol-v1 peers accept only EPUB/PDF. Keep all reading data,
+  /// including deletion history, scoped to the books they can receive.
+  SyncSnapshot forPeer({required bool supportsFb2}) {
+    if (supportsFb2) return this;
+    final hashes = {
+      for (final record in records)
+        if (record.kind == 'book' &&
+            !record.deleted &&
+            const {'epub', 'pdf'}.contains(
+              (record.payload['format'] as String).trim().toLowerCase(),
+            ))
+          record.bookHash,
+    };
+    return SyncSnapshot(
+      records: records
+          .where((record) => hashes.contains(record.bookHash))
+          .toList(),
+    );
+  }
 
   Map<String, dynamic> toJson() => {
     'records': records.map((record) => record.toJson()).toList(),

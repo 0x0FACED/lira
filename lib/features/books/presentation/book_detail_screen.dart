@@ -9,6 +9,7 @@ import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_components.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../progress/domain/providers/reading_progress_provider.dart';
+import '../domain/book_format.dart';
 import '../domain/models/book_dto.dart';
 import '../domain/providers/book_organization_provider.dart'
     show
@@ -561,7 +562,7 @@ class _ReadingAction extends ConsumerWidget {
                 label: Text(
                   percentage > 0
                       ? l10n.bookContinueReading
-                      : book.format == 'epub'
+                      : isReflowableBookFormat(book.format)
                       ? l10n.readBook
                       : l10n.openBook,
                   textAlign: TextAlign.center,

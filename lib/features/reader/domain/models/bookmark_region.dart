@@ -2,10 +2,11 @@ import 'package:epub_engine/epub_engine.dart';
 import 'package:pdf_engine/pdf_engine.dart';
 
 import '../../../bookmarks/domain/models/bookmark_dto.dart';
+import '../../../books/domain/book_format.dart';
 
 /// Finds the saved target for the current reading region without changing it.
 ///
-/// EPUB v2 positions share a region within 400 UTF-16 characters in the same
+/// Flow-text v2 positions share a region within 400 UTF-16 characters in the same
 /// spine document. Legacy offsets have different coordinates, so only their
 /// exact serialized locations match. PDF locations share a region on one page.
 /// Exact locations win; otherwise the nearest offset wins, with ID as a stable
@@ -20,7 +21,9 @@ BookmarkDto? bookmarkNearLocation({
     if (bookmark.location == locator) return bookmark;
   }
 
-  final epub = format == 'epub' ? EpubCfi.fromJson(locator) : null;
+  final epub = isReflowableBookFormat(format)
+      ? EpubCfi.fromJson(locator)
+      : null;
   final pdf = format == 'pdf' ? PdfReaderLocation.tryParse(locator) : null;
   if (pdf == null &&
       (epub == null || !epub.hasExactCharOffset || epub.hasRange)) {

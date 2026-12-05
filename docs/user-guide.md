@@ -5,22 +5,22 @@
 ## Start reading
 
 1. **Open Lira and choose Continue to library.** Reading and local QR sync do not need an account.
-2. **Add a book.** Import an EPUB or PDF, or open **Discover** to search for a title through a supported source.
-3. **Settle in.** Open the book, adjust your EPUB reading settings, and start reading. Your place is saved as you go.
+2. **Add a book.** Import an EPUB, PDF, FB2, or FB2.ZIP, or open **Discover** to search supported sources. A `.zip` must contain exactly one FB2 book.
+3. **Settle in.** Open the book, adjust your EPUB or FB2 reading settings, and start reading. Your place is saved as you go.
 
-In the library's list and two- and three-column grids, cards show the file format on the left and the reading progress on the right of the same line. When available, the current and total pages appear beside the percentage. PDF positions use the saved page; EPUB page numbers are estimates marked with **≈**. When no progress is saved, only the total page count is shown, if known.
+In the library's list and two- and three-column grids, cards show the file format on the left and reading progress on the right. When available, the current and total pages appear beside the percentage. PDF positions use the saved page; EPUB and FB2 estimates are marked with **≈**.
 
 In list view, every title has space for two lines. Longer titles end with an ellipsis; cover sizes stay the same.
 
 Use the funnel next to the library search field to open sorting and filters.
 
-Long-press or click and hold a book in the library to open its action menu. On Android and iOS, **Share** opens the system share sheet. On macOS, Windows, and Linux, **Save a copy** opens the system save dialog, while **Copy file** puts a copy of the EPUB or PDF on the clipboard for pasting into a folder or an app that accepts files. Shared and copied files use the book's title and keep their original extension. These actions are also available from the book's details and leave the original file unchanged. On Linux, keeping the clipboard after Lira closes depends on the desktop's clipboard manager.
+Long-press or click and hold a book in the library to open its action menu. On Android and iOS, **Share** opens the system share sheet. On desktop, **Save a copy** opens the save dialog, while **Copy file** copies the book for pasting into a folder or app. Both use the book's title and format extension, including `.fb2.zip`, and leave the stored file unchanged. These actions are also available from the book's details. On Linux, keeping the clipboard after Lira closes depends on the clipboard manager.
 
 Choose **Mark as read** in the action menu or the book's details to move the book to **Finished** without changing its reading position or percentage. **Remove read mark** gives the book the status implied by its saved progress again.
 
 You can also open **Settings → Customize reader** to try the controls on the bundled Russian/English EPUB without importing a book.
 
-## Customize EPUB reading
+## Customize EPUB and FB2 reading
 
 Open **Aa** to adjust how the page looks. The settings appear alongside the book on larger screens or in a bottom panel on phones. Adjust the typeface, weight, size, line and paragraph spacing, first-line indent, alignment, margins, and hyphenation. In **Layout → Horizontal**, **Page height** adjusts the text area from 65% to 100% of the available height. The bottom stays in place and the reader keeps your passage visible. A two-page spread is available on wider screens.
 
@@ -83,7 +83,9 @@ Lira saves the credentials in the system's secure storage. On Linux, this requir
 
 ## Export quotes and notes
 
-In the reader's annotations panel, use **Highlights** to search quote text and notes. Color and **With note** filters intersect; whitespace-only notes do not count as notes. Check individual quotes or **Select visible**, then **Export**. Choose all saved, current visible results or selected visible results, and Markdown or plain text. Book title, author, format and dates are included; EPUB reading-order chapters and PDF pages are added when the saved position is recognized. Unknown legacy locators are omitted, not displayed as invented chapters.
+Tap or click a saved highlight in the text to open its controls next to the line. Pick a color, add or edit the note, or confirm deletion. Tap elsewhere to dismiss the controls; hold or drag to select text as before.
+
+In the reader's annotations panel, use **Highlights** to search quotes and notes. Color and **With note** filters intersect; whitespace-only notes do not count as notes. Check individual quotes or **Select visible**, then **Export**. Choose all saved, current visible results or selected visible results, and Markdown or plain text. Book title, author, format and dates are included; EPUB/FB2 chapters and PDF pages are added when the saved position is recognized.
 
 Desktop platforms open a save dialog. Android/iOS open the system share sheet with a real UTF-8 `.md` or `.txt` file, which can be saved or sent through installed applications. The copy action on a saved quote or an active book selection includes the original text, book title and author.
 
@@ -91,12 +93,12 @@ Desktop platforms open a save dialog. Android/iOS open the system share sheet wi
 
 1. Connect both devices to the same Wi-Fi network or personal hotspot and open **Settings → Local sync** in Lira.
 2. On one device choose **Show invitation QR code**. On the other choose **Scan QR code**, import an image of the code, or paste a copied invitation.
-3. Approve the request on the device displaying the code. Approval exchanges the entire saved library, reading positions, highlights, notes and bookmarks in both directions.
+3. Approve the request on the device displaying the code. The devices exchange books and reading data in both directions. EPUB and PDF still sync with older versions; FB2 and FB2.ZIP need support on both devices.
 4. Keep both applications open until **Sync complete**. Leaving the screen or putting the application in the background stops the session. Start a new invitation for the next exchange.
 
 Invitations expire after five minutes; an approved exchange can continue longer. QR camera scanning is supported on Android, iOS and macOS. Image import and copied invitations also work on Windows and Linux. Camera/local-network permission and firewall access may be required; isolated guest Wi-Fi networks can prevent devices from reaching each other. The transport uses local IPv4 connections directly, bypassing Lira's source-access SOCKS/HTTP proxy, and does not use cloud relay or discovery services.
 
-Files and annotation metadata are authenticated and encrypted with AES-256-GCM, using a fresh secret in each invitation. Treat the QR and copied invitation as a secret, share it only with your intended device, and approve only the request you initiated. File hashes are checked before import. Matching is by SHA-256 of the complete EPUB/PDF file, not title, so different editions do not share incompatible positions. A missing local file can be restored without creating another library entry.
+Files and annotation metadata are authenticated and encrypted with AES-256-GCM, using a fresh secret in each invitation. Treat the QR and copied invitation as a secret, share it only with your intended device, and approve only the request you initiated. File hashes are checked before import. Matching is by SHA-256 of the entire original file, not title. A missing local file can be restored without creating another library entry.
 
 Conflicts use the saved modification timestamp and a stable device-ID tie-break, not the highest reading percentage; keep device clocks correct. Deleted highlights and bookmarks remain deleted after merging. Deleting a book is local: it does not remove the other device's copy and suppresses automatic re-import until you explicitly import/save that book again. Genres, tags, manual read marks, library layout and sort order remain device-local, as do unsaved article previews, source credentials and appearance settings. Interrupted exchanges may have saved verified changes on one device; starting a new session safely merges them again.
 
@@ -121,7 +123,7 @@ Yes. Imported and downloaded books can be read without an internet connection. B
 <details>
 <summary><strong>Will my library sync between devices?</strong></summary>
 
-Yes, through manual [local QR synchronization](#local-qr-synchronization), including the EPUB/PDF files themselves. Both devices must be reachable on the same local network; sync does not run in the background.
+Yes, through manual [local QR synchronization](#local-qr-synchronization), including the original book files. Both devices must be on the same local network; sync does not run in the background.
 
 </details>
 

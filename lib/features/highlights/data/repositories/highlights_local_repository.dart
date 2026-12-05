@@ -59,6 +59,16 @@ class HighlightsLocalRepository {
     });
   }
 
+  Future<void> updateHighlightColor(String id, String color) async {
+    await _db.transaction(() async {
+      final changed =
+          await (_db.update(_db.highlights)
+                ..where((t) => t.id.equals(id) & t.color.equals(color).not()))
+              .write(HighlightsCompanion(color: Value(color)));
+      if (changed > 0) await SyncChangeTracker(_db).captureHighlight(id);
+    });
+  }
+
   Future<void> deleteHighlight(String id) async {
     await _db.transaction(() async {
       await SyncChangeTracker(_db).captureHighlight(id, deleted: true);

@@ -131,17 +131,22 @@ class LocalSyncService extends ChangeNotifier {
             );
       _session = session;
       await _listen(session);
-      session.snapshot = await _store.snapshot();
-      _allowSnapshot(session, session.snapshot!);
       if (!_active(session)) return;
       _phase = LocalSyncPhase.awaitingApproval;
       _notify();
       final paired = await _requestJson(session, '/pair', {
         'port': session.server!.port,
         'name': _name(deviceName),
+        'fb2': true,
       }, approval: true);
       if (!_active(session)) return;
       _peerName = _name(paired['name']);
+      session.peerSupportsFb2 = paired['fb2'] == true;
+      session.snapshot = (await _store.snapshot()).forPeer(
+        supportsFb2: session.peerSupportsFb2,
+      );
+      if (!_active(session)) return;
+      _allowSnapshot(session, session.snapshot!);
       session.approved = true;
       session.expiry?.cancel();
       _phase = LocalSyncPhase.syncing;
@@ -360,6 +365,7 @@ class LocalSyncService extends ChangeNotifier {
           throw const _SyncFailure('unauthorized');
         }
         session.peerId = sender;
+        session.peerSupportsFb2 = payload['fb2'] == true;
         // Never trust a callback host supplied by the peer.
         session.peer = Uri(
           scheme: 'http',
@@ -373,7 +379,9 @@ class LocalSyncService extends ChangeNotifier {
         final approved = await session.approval!.future;
         _check(session);
         if (!approved) throw const _SyncFailure('rejected');
-        session.snapshot = await _store.snapshot();
+        session.snapshot = (await _store.snapshot()).forPeer(
+          supportsFb2: session.peerSupportsFb2,
+        );
         _allowSnapshot(session, session.snapshot!);
         session.approved = true;
         session.expiry?.cancel();
@@ -382,6 +390,7 @@ class LocalSyncService extends ChangeNotifier {
         responseStarted = true;
         await _respond(session, request, requestId, sender, {
           'name': _name(deviceName),
+          'fb2': true,
         });
       } else {
         if (!session.approved || session.peerId != sender) {
@@ -398,7 +407,9 @@ class LocalSyncService extends ChangeNotifier {
             fetchBook: (hash) => _fetchBook(session, hash),
           );
           _check(session);
-          final merged = await _store.snapshot();
+          final merged = (await _store.snapshot()).forPeer(
+            supportsFb2: session.peerSupportsFb2,
+          );
           _allowSnapshot(session, merged);
           responseStarted = true;
           await _respond(session, request, requestId, sender, {
@@ -847,6 +858,7 @@ class _Session {
   SyncMergeResult? mergeResult;
   final seen = <String>{};
   final allowedBooks = <String>{};
+  bool peerSupportsFb2 = false;
   bool approved = false;
   bool exchanged = false;
   bool exchangeFinished = false;

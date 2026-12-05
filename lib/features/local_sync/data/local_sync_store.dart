@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/database/sync_change_tracker.dart';
+import '../../books/domain/book_format.dart';
 import '../domain/sync_models.dart';
 
 class LocalSyncStore {
@@ -306,9 +307,7 @@ class LocalSyncStore {
             .get();
     final result = <String, List<BookEntity>>{};
     for (final row in rows) {
-      if (row.format.toLowerCase() != 'epub' &&
-          row.format.toLowerCase() != 'pdf')
-        continue;
+      if (!isSupportedBookFormat(row.format)) continue;
       (result[row.contentHash!] ??= []).add(row);
     }
     return result;
@@ -332,6 +331,10 @@ class LocalSyncStore {
     for (final revision in revisions) {
       final hash = hashes[revision.bookId];
       if (hash == null) continue;
+      final payload = jsonDecode(revision.payload) as Map<String, dynamic>;
+      if (revision.kind == 'book') {
+        payload['format'] = (payload['format'] as String).trim().toLowerCase();
+      }
       final record = SyncRecord(
         kind: revision.kind,
         id: revision.kind == 'book' || revision.kind == 'progress'
@@ -341,7 +344,7 @@ class LocalSyncStore {
         modifiedAt: revision.modifiedAt,
         deviceId: revision.deviceId,
         deleted: revision.deleted,
-        payload: jsonDecode(revision.payload) as Map<String, dynamic>,
+        payload: payload,
       );
       final key = _key(record);
       final previous = result[key];

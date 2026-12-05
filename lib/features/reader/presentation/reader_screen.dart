@@ -14,6 +14,7 @@ import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_components.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../books/domain/models/book_dto.dart';
+import '../../books/domain/book_format.dart';
 import '../../bookmarks/domain/models/bookmark_dto.dart';
 import '../../books/presentation/book_page_progress.dart' show bookPageProgress;
 import '../../bookmarks/domain/providers/bookmarks_provider.dart';
@@ -35,14 +36,6 @@ import 'reader_search_controller.dart';
 import 'reader_search_panel.dart';
 
 part 'reader_toc_list.dart';
-
-const _highlightColors = [
-  // Reader annotations are content colors, independent of the app chrome.
-  '#FFEB3B',
-  '#4CAF50',
-  '#42A5F5',
-  '#EF5350',
-];
 
 class ReaderScreen extends ConsumerStatefulWidget {
   final BookDto book;
@@ -85,6 +78,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   String? _selectedLocation;
   final _selectionViewportKey = GlobalKey();
   final _selectionAnchor = ValueNotifier<Rect?>(null);
+  final _highlightTarget = ValueNotifier<({String id, Rect anchor})?>(null);
 
   final _searchTextController = TextEditingController();
   ReaderSearchController? _search;
@@ -135,6 +129,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       _currentChapter.value = null;
       _paginatedFolio.value = null;
       _clearSelection();
+      _dismissHighlightActions();
       _showUi = false;
       _settingsOpen = false;
       _startBook();
@@ -143,10 +138,12 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
 
   Future<BookReaderEngine> _initEngine(int generation) async {
     final book = widget.book;
+    final format = book.format.trim().toLowerCase();
     BookReaderEngine? engine;
     try {
-      if (book.format == 'epub') {
+      if (isReflowableBookFormat(format)) {
         final epubEngine = EpubBookReaderEngine(
+          supportedFormat: format,
           paginatedTopPadding: AppSpacing.sm,
           onPositionBeforeProgress: (location) {
             if (mounted && generation == _loadGeneration) {
@@ -164,7 +161,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         );
         engine = epubEngine;
         await epubEngine.loadBookFile(book.fileUrl!);
-      } else if (book.format == 'pdf') {
+      } else if (format == 'pdf') {
         engine = PdfBookReaderEngine();
         final bytes = await File(book.fileUrl!).readAsBytes();
         await engine.loadBook(bytes);
@@ -199,7 +196,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   }
 
   @override
-  void didChangeMetrics() => unawaited(_refreshAndroidBarInsets());
+  void didChangeMetrics() {
+    _dismissHighlightActions();
+    unawaited(_refreshAndroidBarInsets());
+  }
 
   void _flushProgressInBackground() {
     unawaited(
@@ -257,6 +257,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     _currentChapter.dispose();
     _paginatedFolio.dispose();
     _selectionAnchor.dispose();
+    _highlightTarget.dispose();
     super.dispose();
   }
 
@@ -300,6 +301,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         _initialLocation == null ||
         ModalRoute.of(context)?.isCurrent != true)
       return;
+    _dismissHighlightActions();
     if (!_searchActive) {
       _searchOrigin =
           _progressNotifier.value.location ??
@@ -554,7 +556,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
             _showSearch,
         const SingleActivator(LogicalKeyboardKey.keyF, meta: true): _showSearch,
         const SingleActivator(LogicalKeyboardKey.escape): () {
-          if (_settingsOpen) {
+          if (_highlightTarget.value != null) {
+            _dismissHighlightActions();
+          } else if (_settingsOpen) {
             _closeSettings();
           } else if (_searchActive) {
             _finishSearch();
@@ -614,7 +618,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
             final chromeTheme = _readerChromeTheme(theme, settings, context);
             final toc = engine.getToc();
             final paginated =
-                widget.book.format == 'epub' &&
+                isReflowableBookFormat(widget.book.format) &&
                 settings.readingMode == ReadingMode.horizontal;
             final media = MediaQuery.of(context);
             final nativeInsets = _androidBarInsets ?? EdgeInsets.zero;
@@ -892,6 +896,13 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                           },
                         ),
                       ),
+                    if (!_settingsOpen)
+                      Positioned.fill(
+                        child: _buildHighlightOverlay(
+                          highlightsAsync,
+                          chromeTheme,
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -907,40 +918,93 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     ReaderSettings settings,
     AsyncValue<List<HighlightDto>> highlights,
   ) {
-    return ReaderPageDimming(
-      brightness: settings.brightness,
-      child: engine.buildReaderWidget(
-        context: context,
-        settings: settings,
-        theme: Theme.of(context),
-        initialLocation: _initialLocation!,
-        onCenterTapped: _toggleUi,
-        highlights: _buildReaderHighlights(highlights),
-        onProgressChanged: (location, percentage) {
-          if (!mounted || _engine != engine) return;
-          _recordReadingPosition(location, percentage: percentage);
-        },
-        onTextSelected: (text, location) {
-          if (!mounted || _engine != engine) return;
-          if (text.trim().isEmpty || location.locator.isEmpty) {
-            _clearSelection();
-          } else {
-            _selectedText = text;
-            _selectedLocation = location.locator;
-          }
-        },
-        onSelectionAnchorChanged: (anchor) {
-          if (!mounted || _engine != engine || _selectedText == null) return;
-          final viewport = _selectionViewportKey.currentContext
-              ?.findRenderObject();
-          _selectionAnchor.value = anchor != null && viewport is RenderBox
-              ? Rect.fromPoints(
-                  viewport.globalToLocal(anchor.topLeft),
-                  viewport.globalToLocal(anchor.bottomRight),
-                )
-              : null;
-        },
-      ),
+    final reader = engine.buildReaderWidget(
+      context: context,
+      settings: settings,
+      theme: Theme.of(context),
+      initialLocation: _initialLocation!,
+      onCenterTapped: _toggleUi,
+      onHighlightTapped: (id, anchor) {
+        if (!mounted ||
+            _engine != engine ||
+            _settingsOpen ||
+            _selectedText != null ||
+            ModalRoute.of(context)?.isCurrent != true) {
+          return;
+        }
+        final local = _localSelectionRect(anchor);
+        if (local != null) _highlightTarget.value = (id: id, anchor: local);
+      },
+      highlights: _buildReaderHighlights(highlights),
+      onProgressChanged: (location, percentage) {
+        if (!mounted || _engine != engine) return;
+        _recordReadingPosition(location, percentage: percentage);
+      },
+      onTextSelected: (text, location) {
+        if (!mounted || _engine != engine) return;
+        if (text.trim().isEmpty || location.locator.isEmpty) {
+          _clearSelection();
+        } else {
+          _dismissHighlightActions();
+          _selectedText = text;
+          _selectedLocation = location.locator;
+        }
+      },
+      onSelectionAnchorChanged: (anchor) {
+        if (!mounted || _engine != engine || _selectedText == null) return;
+        _selectionAnchor.value = _localSelectionRect(anchor);
+      },
+    );
+    return Listener(
+      onPointerSignal: (_) => _dismissHighlightActions(),
+      onPointerPanZoomStart: (_) => _dismissHighlightActions(),
+      child: ReaderPageDimming(brightness: settings.brightness, child: reader),
+    );
+  }
+
+  Rect? _localSelectionRect(Rect? anchor) {
+    final viewport = _selectionViewportKey.currentContext?.findRenderObject();
+    return anchor != null && viewport is RenderBox
+        ? Rect.fromPoints(
+            viewport.globalToLocal(anchor.topLeft),
+            viewport.globalToLocal(anchor.bottomRight),
+          )
+        : null;
+  }
+
+  void _dismissHighlightActions() => _highlightTarget.value = null;
+
+  Widget _buildHighlightOverlay(
+    AsyncValue<List<HighlightDto>> highlights,
+    ThemeData chromeTheme,
+  ) {
+    return ValueListenableBuilder(
+      valueListenable: _highlightTarget,
+      builder: (context, target, _) {
+        if (target == null) return const SizedBox.shrink();
+        for (final highlight
+            in highlights.valueOrNull ?? const <HighlightDto>[]) {
+          if (highlight.id != target.id) continue;
+          return CustomSingleChildLayout(
+            delegate: _SelectionBarLayout(
+              target.anchor,
+              MediaQuery.paddingOf(context),
+            ),
+            child: TapRegion(
+              onTapOutside: (_) => _dismissHighlightActions(),
+              child: Semantics(
+                container: true,
+                label: AppLocalizations.of(context)!.readerHighlightActions,
+                child: _buildSelectionBar(
+                  highlight: highlight,
+                  pageColors: chromeTheme.colorScheme,
+                ),
+              ),
+            ),
+          );
+        }
+        return const SizedBox.shrink();
+      },
     );
   }
 
@@ -998,6 +1062,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
 
   void _recordReadingPosition(BookLocation location, {double? percentage}) {
     if (_progressNotifier.value.location != location) {
+      _dismissHighlightActions();
       _currentChapter.value = _engine?.tocItemAt(location);
     }
     // An exact EPUB locator is usable before the total text weight is ready.
@@ -1025,6 +1090,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       if (widget.book.format == 'pdf') {
         result.add({
           'highlightId': h.id,
+          'editable': true,
           'location': h.location,
           'color': h.color,
         });
@@ -1034,6 +1100,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       if (cfi == null || !cfi.hasRange) continue;
       result.add({
         'highlightId': h.id,
+        'editable': true,
         'chapterIndex': cfi.spineIndex,
         'startOffset': cfi.startOffset!,
         'endOffset': cfi.endOffset!,
@@ -1157,31 +1224,60 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     _selectionAnchor.value = null;
   }
 
-  Widget _buildSelectionBar() {
+  Widget _buildSelectionBar({
+    HighlightDto? highlight,
+    ColorScheme? pageColors,
+  }) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final colors = pageColors ?? theme.colorScheme;
+    final outline = pageColors == null
+        ? colors.outlineVariant
+        : colors.onSurface.withValues(alpha: 0.22);
+    final palette = [
+      (theme.colorScheme.primary, l10n.readerHighlightDefault),
+      (const Color(0xFFFFEB3B), l10n.readerHighlightYellow),
+      (const Color(0xFF4CAF50), l10n.readerHighlightGreen),
+      (const Color(0xFF42A5F5), l10n.readerHighlightBlue),
+      (const Color(0xFFEF5350), l10n.readerHighlightPink),
+    ];
     final swatches = Wrap(
       alignment: WrapAlignment.center,
       children: [
-        _highlightSwatch(colors.primary),
-        for (final color in _highlightColors)
-          _highlightSwatch(_parseColor(color)),
+        for (final (color, name) in palette)
+          _highlightSwatch(color, name, highlight),
       ],
     );
     final actions = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        IconButton(
-          tooltip: l10n.addNote,
-          icon: const Icon(Icons.note_add_outlined),
-          onPressed: _addNote,
-        ),
-        IconButton(
-          tooltip: l10n.annotationsToolsCopyQuote,
-          icon: const Icon(Icons.copy_outlined),
-          onPressed: _copySelection,
-        ),
+        if (highlight == null) ...[
+          IconButton(
+            tooltip: l10n.addNote,
+            icon: const Icon(Icons.note_add_outlined),
+            onPressed: _addNote,
+          ),
+          IconButton(
+            tooltip: l10n.annotationsToolsCopyQuote,
+            icon: const Icon(Icons.copy_outlined),
+            onPressed: _copySelection,
+          ),
+        ] else ...[
+          IconButton(
+            tooltip: highlight.note == null ? l10n.addNote : l10n.editNote,
+            icon: Icon(
+              highlight.note == null
+                  ? Icons.note_add_outlined
+                  : Icons.edit_note,
+            ),
+            onPressed: () => _editSavedHighlightNote(highlight),
+          ),
+          IconButton(
+            tooltip: l10n.readerDeleteHighlight,
+            icon: const Icon(Icons.delete_outline),
+            onPressed: () => _deleteSavedHighlight(highlight),
+          ),
+        ],
       ],
     );
     return Theme(
@@ -1193,13 +1289,22 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         ),
       ),
       child: Material(
-        key: const ValueKey('reader-selection-actions'),
-        color: colors.surfaceContainer,
+        key: ValueKey(
+          highlight == null
+              ? 'reader-selection-actions'
+              : 'reader-highlight-actions',
+        ),
+        color: pageColors == null
+            ? colors.surfaceContainer
+            : Color.alphaBlend(
+                colors.onSurface.withValues(alpha: 0.06),
+                colors.surface,
+              ),
         shadowColor: colors.shadow.withValues(alpha: 0.22),
         elevation: 4,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.md),
-          side: BorderSide(color: colors.outlineVariant),
+          side: BorderSide(color: outline),
         ),
         clipBehavior: Clip.antiAlias,
         child: Padding(
@@ -1208,7 +1313,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
             builder: (context, constraints) {
               const separatorSpace = 2 * AppSpacing.xs + 1;
               final singleRowWidth =
-                  (_highlightColors.length + 3) * AppLayout.minTouchTarget +
+                  (palette.length + 2) * AppLayout.minTouchTarget +
                   separatorSpace;
               if (constraints.maxWidth >= singleRowWidth) {
                 return Row(
@@ -1220,7 +1325,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                       child: VerticalDivider(
                         width: separatorSpace,
                         thickness: 1,
-                        color: colors.outlineVariant,
+                        color: outline,
                       ),
                     ),
                     actions,
@@ -1233,7 +1338,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                   swatches,
                   SizedBox(
                     width: 2 * AppLayout.minTouchTarget,
-                    child: Divider(height: 1, color: colors.outlineVariant),
+                    child: Divider(height: 1, color: outline),
                   ),
                   actions,
                 ],
@@ -1245,19 +1350,116 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     );
   }
 
-  Widget _highlightSwatch(Color color) {
-    return SizedBox.square(
-      dimension: AppLayout.minTouchTarget,
-      child: IconButton(
-        tooltip: AppLocalizations.of(context)!.highlightText,
-        onPressed: () => _saveHighlight(_colorHex(color)),
-        icon: Container(
-          width: AppSpacing.md,
-          height: AppSpacing.md,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+  Widget _highlightSwatch(Color color, String name, HighlightDto? highlight) {
+    final hex = _colorHex(color);
+    final selected = highlight?.color.toUpperCase() == hex;
+    final l10n = AppLocalizations.of(context)!;
+    return Semantics(
+      selected: highlight == null ? null : selected,
+      child: SizedBox.square(
+        dimension: AppLayout.minTouchTarget,
+        child: IconButton(
+          tooltip: highlight == null
+              ? l10n.highlightText
+              : l10n.readerHighlightColor(name),
+          onPressed: selected
+              ? null
+              : () {
+                  if (highlight == null) {
+                    _saveHighlight(hex);
+                  } else {
+                    _updateSavedHighlight(
+                      (controller) => controller.updateColor(highlight.id, hex),
+                      l10n.highlightSaveError,
+                    );
+                  }
+                },
+          icon: Container(
+            width: AppSpacing.md,
+            height: AppSpacing.md,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            child: selected
+                ? Icon(
+                    Icons.check,
+                    size: 12,
+                    color:
+                        ThemeData.estimateBrightnessForColor(color) ==
+                            Brightness.dark
+                        ? Colors.white
+                        : Colors.black,
+                  )
+                : null,
+          ),
         ),
       ),
     );
+  }
+
+  Future<void> _updateSavedHighlight(
+    Future<void> Function(HighlightsController) update,
+    String Function(String) errorMessage,
+  ) async {
+    final generation = _loadGeneration;
+    if (_highlightWriteGeneration == generation) return;
+    _highlightWriteGeneration = generation;
+    try {
+      await update(
+        ref.read(highlightsControllerProvider(widget.book.id).notifier),
+      );
+    } catch (error) {
+      if (mounted && generation == _loadGeneration) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(errorMessage('$error'))));
+      }
+    } finally {
+      if (_highlightWriteGeneration == generation)
+        _highlightWriteGeneration = null;
+    }
+  }
+
+  void _editSavedHighlightNote(HighlightDto highlight) {
+    if (_highlightWriteGeneration == _loadGeneration) return;
+    _dismissHighlightActions();
+    final controller = ref.read(
+      highlightsControllerProvider(highlight.bookId).notifier,
+    );
+    unawaited(
+      showHighlightNoteEditor(
+        context,
+        initialNote: highlight.note,
+        onSave: (note) => controller.updateNote(highlight.id, note),
+      ),
+    );
+  }
+
+  Future<void> _deleteSavedHighlight(HighlightDto highlight) async {
+    if (_highlightWriteGeneration == _loadGeneration) return;
+    _dismissHighlightActions();
+    final generation = _loadGeneration;
+    final l10n = AppLocalizations.of(context)!;
+    final confirmed = await showAppDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l10n.readerDeleteHighlightConfirm),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(l10n.delete),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted && generation == _loadGeneration) {
+      await _updateSavedHighlight(
+        (controller) => controller.removeHighlight(highlight.id),
+        l10n.highlightDeleteError,
+      );
+    }
   }
 
   Future<void> _saveHighlight(String color) async {
@@ -1398,11 +1600,6 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     }
   }
 
-  Color _parseColor(String hex) {
-    final h = hex.replaceFirst('#', '');
-    return Color(int.parse('FF$h', radix: 16));
-  }
-
   String _colorHex(Color color) {
     final rgb = color.toARGB32().toRadixString(16).padLeft(8, '0').substring(2);
     return '#${rgb.toUpperCase()}';
@@ -1503,6 +1700,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   }
 
   void _showSettings(BuildContext context) {
+    _dismissHighlightActions();
     setState(() => _settingsOpen = true);
   }
 

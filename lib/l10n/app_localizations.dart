@@ -395,7 +395,7 @@ abstract class AppLocalizations {
   /// No description provided for @bookExportUnsupportedFormat.
   ///
   /// In en, this message translates to:
-  /// **'Only EPUB and PDF books can be exported.'**
+  /// **'Only EPUB, PDF, FB2, and FB2.ZIP books can be exported.'**
   String get bookExportUnsupportedFormat;
 
   /// No description provided for @bookExportSameFile.
@@ -1345,6 +1345,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Highlight'**
   String get highlightText;
+
+  /// No description provided for @readerHighlightActions.
+  ///
+  /// In en, this message translates to:
+  /// **'Highlight actions'**
+  String get readerHighlightActions;
+
+  /// No description provided for @readerHighlightColor.
+  ///
+  /// In en, this message translates to:
+  /// **'Highlight color: {color}'**
+  String readerHighlightColor(String color);
+
+  /// No description provided for @readerHighlightDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'Default'**
+  String get readerHighlightDefault;
+
+  /// No description provided for @readerHighlightYellow.
+  ///
+  /// In en, this message translates to:
+  /// **'Yellow'**
+  String get readerHighlightYellow;
+
+  /// No description provided for @readerHighlightGreen.
+  ///
+  /// In en, this message translates to:
+  /// **'Green'**
+  String get readerHighlightGreen;
+
+  /// No description provided for @readerHighlightBlue.
+  ///
+  /// In en, this message translates to:
+  /// **'Blue'**
+  String get readerHighlightBlue;
+
+  /// No description provided for @readerHighlightPink.
+  ///
+  /// In en, this message translates to:
+  /// **'Pink'**
+  String get readerHighlightPink;
+
+  /// No description provided for @readerDeleteHighlight.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete highlight'**
+  String get readerDeleteHighlight;
+
+  /// No description provided for @readerDeleteHighlightConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete this highlight?'**
+  String get readerDeleteHighlightConfirm;
 
   /// No description provided for @tableOfContentsUnavailable.
   ///

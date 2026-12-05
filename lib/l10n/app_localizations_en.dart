@@ -173,7 +173,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get bookExportUnsupportedFormat =>
-      'Only EPUB and PDF books can be exported.';
+      'Only EPUB, PDF, FB2, and FB2.ZIP books can be exported.';
 
   @override
   String get bookExportSameFile =>
@@ -694,6 +694,35 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get highlightText => 'Highlight';
+
+  @override
+  String get readerHighlightActions => 'Highlight actions';
+
+  @override
+  String readerHighlightColor(String color) {
+    return 'Highlight color: $color';
+  }
+
+  @override
+  String get readerHighlightDefault => 'Default';
+
+  @override
+  String get readerHighlightYellow => 'Yellow';
+
+  @override
+  String get readerHighlightGreen => 'Green';
+
+  @override
+  String get readerHighlightBlue => 'Blue';
+
+  @override
+  String get readerHighlightPink => 'Pink';
+
+  @override
+  String get readerDeleteHighlight => 'Delete highlight';
+
+  @override
+  String get readerDeleteHighlightConfirm => 'Delete this highlight?';
 
   @override
   String get tableOfContentsUnavailable => 'Table of contents is not available';

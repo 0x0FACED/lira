@@ -12,19 +12,19 @@ Android · iOS · Windows · macOS · Linux
 
 ## A library you can take offline
 
-Import your EPUBs and PDFs and pick up where you left off, even without a connection. Browse covers or switch to a compact list. Sort by progress, filter by reading status, or use genres and tags to find the right book. Missing a cover? Look up the edition in Open Library and choose what to keep.
+Import EPUB, PDF, FB2, and FB2.ZIP books and pick up where you left off, even offline. Browse covers or switch to a compact list. Sort by progress, filter by reading status, or use genres and tags to find the right book. Missing a cover? Look up the edition in Open Library and choose what to keep.
 
 Pair two devices on the same local network with a [one-time QR invitation](docs/user-guide.md#local-qr-synchronization) to exchange books, reading progress, highlights, notes, and bookmarks. Sync is manual and needs no cloud service.
 
 ## Make the page yours
 
-Change the EPUB font, line spacing, margins, and colors while you read. Turn pages, scroll, or open a two-page spread on a wider screen. Switch from a paper palette to a warm evening one, or set your own colors. PDFs keep the original layout.
+Change the font, line spacing, margins, and colors in EPUB and FB2 books. Turn pages, scroll, or open a two-page spread on a wider screen. Switch from a paper palette to a warm evening one, or set your own colors. PDFs keep the original layout.
 
 ![Lira’s desktop EPUB reader with a live book preview beside font, weight, and line spacing controls](docs/images/reader-settings.webp)
 
 ## Keep the good parts
 
-Highlight a line, add a note, or bookmark a page. Search saved quotes and notes, then export the ones you want as Markdown or plain text. To find a passage you haven’t saved, search inside an EPUB or a text-based PDF without a connection.
+Highlight a line, add a note, or bookmark a page. Tap a saved highlight to change its color, edit its note, or remove it without leaving the page. Search your saved quotes and notes, or search the text of an EPUB, FB2, or text-based PDF offline.
 
 <p align="center">
   <a href="docs/images/annotations.webp"><img src="docs/images/annotations.webp" alt="Lira’s iPhone annotations panel with saved quotes, reading notes, color filters, and an export action" width="340" /></a>
@@ -46,7 +46,7 @@ Open the **[latest GitHub release](https://github.com/0x0FACED/lira/releases/lat
 | macOS | `-macos.dmg` | Requires macOS 11+. The app is not Developer ID-signed or notarized; Gatekeeper may require approval in Privacy & Security. |
 | Linux | `-linux.zip` | Extract the ZIP and run `lira` on a GTK 3 desktop. |
 
-Choose **Continue to library**, then **+** to import an EPUB or PDF. No book handy? Try **Settings → Customize reader** with the built-in sample. The interface is available in English and Russian.
+Choose **Continue to library**, then **+** to import a book. No book handy? Try **Settings → Customize reader** with the built-in sample. The interface is available in English and Russian.
 
 ## Build from source
 

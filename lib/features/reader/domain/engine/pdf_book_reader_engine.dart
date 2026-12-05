@@ -104,6 +104,7 @@ class PdfBookReaderEngine implements BookReaderEngine {
     onProgressChanged,
     required void Function(String text, BookLocation location) onTextSelected,
     ValueChanged<Rect?>? onSelectionAnchorChanged,
+    void Function(String highlightId, Rect anchor)? onHighlightTapped,
     VoidCallback? onCenterTapped,
     List<Map<String, dynamic>> highlights = const [],
   }) {
@@ -132,6 +133,7 @@ class PdfBookReaderEngine implements BookReaderEngine {
         onTextSelected(text, BookLocation(locator: location));
       },
       onSelectionAnchorChanged: onSelectionAnchorChanged,
+      onHighlightTapped: onHighlightTapped,
       onDocumentLoaded: (_) {
         if (generation != _documentGeneration) return;
         _retireSearchDocument();
