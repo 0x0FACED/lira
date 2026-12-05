@@ -477,18 +477,28 @@ class AppLocalizationsRu extends AppLocalizations {
   String get readerTwoPageSpread => 'Разворот на 2 страницы';
 
   @override
-  String readerPageNumber(int page) {
-    return 'Стр. $page';
+  String get readerShowPageNumber => 'Показывать номер страницы';
+
+  @override
+  String get readerPageNumberAlignment => 'Положение номера страницы';
+
+  @override
+  String get readerPageNumberAlignLeft => 'Номер страницы слева';
+
+  @override
+  String get readerPageNumberAlignCenter => 'Номер страницы по центру';
+
+  @override
+  String get readerPageNumberAlignRight => 'Номер страницы справа';
+
+  @override
+  String readerPageNumberOf(int page, int total) {
+    return 'Страница $page из $total';
   }
 
   @override
-  String readerChapterPageNumber(int page) {
-    return 'Стр. $page в главе';
-  }
-
-  @override
-  String readerEstimatedPageNumber(int page) {
-    return 'Стр. ≈$page';
+  String readerEstimatedPageNumberOf(int page, int total) {
+    return 'Приблизительная страница $page из $total';
   }
 
   @override

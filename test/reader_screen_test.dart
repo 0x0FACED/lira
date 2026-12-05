@@ -156,6 +156,36 @@ Future<void> _openReader(WidgetTester tester) async {
   fail('Reader did not finish loading its local file');
 }
 
+Future<void> _waitForSearchResults(WidgetTester tester, int count) async {
+  final results = find.descendant(
+    of: find.byType(ReaderSearchPanel),
+    matching: find.byType(ListTile),
+  );
+  final resultCount = find.descendant(
+    of: find.byType(ReaderSearchPanel),
+    matching: find.text(
+      AppLocalizations.of(
+        tester.element(find.byType(ReaderSearchPanel)),
+      )!.readerSearchCount(count),
+    ),
+  );
+  // Isolate replies need the real event loop; debounce and matching yields use
+  // the fake clock. Alternate both until actual result rows are rendered.
+  for (var frame = 0; frame < 100; frame++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    if (resultCount.evaluate().isNotEmpty && results.evaluate().isNotEmpty) {
+      await tester.pumpAndSettle();
+      expect(resultCount, findsOneWidget);
+      expect(results, findsWidgets);
+      return;
+    }
+  }
+  fail('Search did not render results with count $count');
+}
+
 void _expectSavedTextVisible(WidgetTester tester, EpubLocation location) {
   final reader = find.byType(EpubNativeView);
   final view = tester.widget<EpubNativeView>(reader);
@@ -682,7 +712,7 @@ void main() {
       );
       await tester.enterText(field, 'Paragraph 4');
       await tester.pump(const Duration(milliseconds: 300));
-      await tester.pumpAndSettle();
+      await _waitForSearchResults(tester, 11);
       expect(_visibleParagraphs(tester), visibleBefore);
       expect(progress.persisted!.location, origin);
 
@@ -851,7 +881,7 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
-  testWidgets('paged EPUB folio follows the visible page below the text', (
+  testWidgets('paged EPUB folio shows position and follows layout settings', (
     tester,
   ) async {
     await sharedPrefs.setString(
@@ -867,20 +897,47 @@ void main() {
     final folio = find.byKey(const ValueKey('reader-page-number'));
     final book = find.byType(EpubNativeView);
     final readingArea = tester.getRect(book);
-    expect(tester.widget<Text>(folio).semanticsLabel, 'Page 1');
+    String? displayed() => tester.widget<Text>(folio).data;
+    expect(displayed(), matches(r'^1/[1-9]\d*$'));
+    final total = int.parse(displayed()!.split('/').last);
+    expect(tester.widget<Text>(folio).semanticsLabel, 'Page 1 of $total');
     final bounds = tester.getRect(folio);
     expect(bounds.top, greaterThanOrEqualTo(readingArea.bottom));
     expect(bounds.center.dx, closeTo(readingArea.center.dx, 0.5));
 
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await tester.pumpAndSettle();
-    expect(tester.widget<Text>(folio).semanticsLabel, 'Page 2');
+    expect(displayed(), '2/$total');
     expect(tester.getRect(folio).center, bounds.center);
     expect(tester.getRect(book), readingArea);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
     await tester.pumpAndSettle();
-    expect(tester.widget<Text>(folio).semanticsLabel, 'Page 1');
+    expect(displayed(), '1/$total');
+
+    final container = ProviderScope.containerOf(tester.element(book));
+    final initial = container.read(readerSettingsProvider);
+    final notifier = container.read(readerSettingsProvider.notifier);
+    await notifier.updateSettings(
+      initial.copyWith(pageNumberAlignment: ReaderPageNumberAlignment.left),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(folio).dx, lessThan(readingArea.center.dx));
+    expect(displayed(), '1/$total');
+    expect(tester.getRect(book), readingArea);
+
+    await notifier.updateSettings(
+      initial.copyWith(pageNumberAlignment: ReaderPageNumberAlignment.right),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(folio).dx, greaterThan(readingArea.center.dx));
+    expect(displayed(), '1/$total');
+    expect(tester.getRect(book), readingArea);
+
+    await notifier.updateSettings(initial.copyWith(showPageNumber: false));
+    await tester.pumpAndSettle();
+    expect(folio, findsNothing);
+    expect(tester.getRect(book).bottom, greaterThan(readingArea.bottom));
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -915,7 +972,7 @@ void main() {
       'narrow river',
     );
     await tester.pump(const Duration(milliseconds: 350));
-    await tester.pumpAndSettle();
+    await _waitForSearchResults(tester, 1);
     final match = find.descendant(of: panel, matching: find.byType(ListTile));
     expect(match, findsOneWidget);
     await tester.tap(match);

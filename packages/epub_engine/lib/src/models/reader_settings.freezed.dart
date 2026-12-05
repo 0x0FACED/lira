@@ -15,7 +15,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$ReaderSettings {
 
- String get fontFamily; double get fontSize; int get backgroundColor; double get lineHeight; double get paragraphIndent; double get paragraphSpacing; bool get hyphenation; int get fontWeight; ReaderTextAlign get textAlign; int? get textColor; int? get linkColor; int? get selectionColor; double get textContrast; double get horizontalPadding; ReadingMode get readingMode; bool get enableDualPageSpread; double get pageHeightFraction; double get brightness;
+ String get fontFamily; double get fontSize; int get backgroundColor; double get lineHeight; double get paragraphIndent; double get paragraphSpacing; bool get hyphenation; int get fontWeight; ReaderTextAlign get textAlign; int? get textColor; int? get linkColor; int? get selectionColor; double get textContrast; double get horizontalPadding; ReadingMode get readingMode; bool get enableDualPageSpread; double get pageHeightFraction; bool get showPageNumber; ReaderPageNumberAlignment get pageNumberAlignment; double get brightness;
 /// Create a copy of ReaderSettings
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -28,16 +28,16 @@ $ReaderSettingsCopyWith<ReaderSettings> get copyWith => _$ReaderSettingsCopyWith
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is ReaderSettings&&(identical(other.fontFamily, fontFamily) || other.fontFamily == fontFamily)&&(identical(other.fontSize, fontSize) || other.fontSize == fontSize)&&(identical(other.backgroundColor, backgroundColor) || other.backgroundColor == backgroundColor)&&(identical(other.lineHeight, lineHeight) || other.lineHeight == lineHeight)&&(identical(other.paragraphIndent, paragraphIndent) || other.paragraphIndent == paragraphIndent)&&(identical(other.paragraphSpacing, paragraphSpacing) || other.paragraphSpacing == paragraphSpacing)&&(identical(other.hyphenation, hyphenation) || other.hyphenation == hyphenation)&&(identical(other.fontWeight, fontWeight) || other.fontWeight == fontWeight)&&(identical(other.textAlign, textAlign) || other.textAlign == textAlign)&&(identical(other.textColor, textColor) || other.textColor == textColor)&&(identical(other.linkColor, linkColor) || other.linkColor == linkColor)&&(identical(other.selectionColor, selectionColor) || other.selectionColor == selectionColor)&&(identical(other.textContrast, textContrast) || other.textContrast == textContrast)&&(identical(other.horizontalPadding, horizontalPadding) || other.horizontalPadding == horizontalPadding)&&(identical(other.readingMode, readingMode) || other.readingMode == readingMode)&&(identical(other.enableDualPageSpread, enableDualPageSpread) || other.enableDualPageSpread == enableDualPageSpread)&&(identical(other.pageHeightFraction, pageHeightFraction) || other.pageHeightFraction == pageHeightFraction)&&(identical(other.brightness, brightness) || other.brightness == brightness));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is ReaderSettings&&(identical(other.fontFamily, fontFamily) || other.fontFamily == fontFamily)&&(identical(other.fontSize, fontSize) || other.fontSize == fontSize)&&(identical(other.backgroundColor, backgroundColor) || other.backgroundColor == backgroundColor)&&(identical(other.lineHeight, lineHeight) || other.lineHeight == lineHeight)&&(identical(other.paragraphIndent, paragraphIndent) || other.paragraphIndent == paragraphIndent)&&(identical(other.paragraphSpacing, paragraphSpacing) || other.paragraphSpacing == paragraphSpacing)&&(identical(other.hyphenation, hyphenation) || other.hyphenation == hyphenation)&&(identical(other.fontWeight, fontWeight) || other.fontWeight == fontWeight)&&(identical(other.textAlign, textAlign) || other.textAlign == textAlign)&&(identical(other.textColor, textColor) || other.textColor == textColor)&&(identical(other.linkColor, linkColor) || other.linkColor == linkColor)&&(identical(other.selectionColor, selectionColor) || other.selectionColor == selectionColor)&&(identical(other.textContrast, textContrast) || other.textContrast == textContrast)&&(identical(other.horizontalPadding, horizontalPadding) || other.horizontalPadding == horizontalPadding)&&(identical(other.readingMode, readingMode) || other.readingMode == readingMode)&&(identical(other.enableDualPageSpread, enableDualPageSpread) || other.enableDualPageSpread == enableDualPageSpread)&&(identical(other.pageHeightFraction, pageHeightFraction) || other.pageHeightFraction == pageHeightFraction)&&(identical(other.showPageNumber, showPageNumber) || other.showPageNumber == showPageNumber)&&(identical(other.pageNumberAlignment, pageNumberAlignment) || other.pageNumberAlignment == pageNumberAlignment)&&(identical(other.brightness, brightness) || other.brightness == brightness));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,fontFamily,fontSize,backgroundColor,lineHeight,paragraphIndent,paragraphSpacing,hyphenation,fontWeight,textAlign,textColor,linkColor,selectionColor,textContrast,horizontalPadding,readingMode,enableDualPageSpread,pageHeightFraction,brightness);
+int get hashCode => Object.hashAll([runtimeType,fontFamily,fontSize,backgroundColor,lineHeight,paragraphIndent,paragraphSpacing,hyphenation,fontWeight,textAlign,textColor,linkColor,selectionColor,textContrast,horizontalPadding,readingMode,enableDualPageSpread,pageHeightFraction,showPageNumber,pageNumberAlignment,brightness]);
 
 @override
 String toString() {
-  return 'ReaderSettings(fontFamily: $fontFamily, fontSize: $fontSize, backgroundColor: $backgroundColor, lineHeight: $lineHeight, paragraphIndent: $paragraphIndent, paragraphSpacing: $paragraphSpacing, hyphenation: $hyphenation, fontWeight: $fontWeight, textAlign: $textAlign, textColor: $textColor, linkColor: $linkColor, selectionColor: $selectionColor, textContrast: $textContrast, horizontalPadding: $horizontalPadding, readingMode: $readingMode, enableDualPageSpread: $enableDualPageSpread, pageHeightFraction: $pageHeightFraction, brightness: $brightness)';
+  return 'ReaderSettings(fontFamily: $fontFamily, fontSize: $fontSize, backgroundColor: $backgroundColor, lineHeight: $lineHeight, paragraphIndent: $paragraphIndent, paragraphSpacing: $paragraphSpacing, hyphenation: $hyphenation, fontWeight: $fontWeight, textAlign: $textAlign, textColor: $textColor, linkColor: $linkColor, selectionColor: $selectionColor, textContrast: $textContrast, horizontalPadding: $horizontalPadding, readingMode: $readingMode, enableDualPageSpread: $enableDualPageSpread, pageHeightFraction: $pageHeightFraction, showPageNumber: $showPageNumber, pageNumberAlignment: $pageNumberAlignment, brightness: $brightness)';
 }
 
 
@@ -48,7 +48,7 @@ abstract mixin class $ReaderSettingsCopyWith<$Res>  {
   factory $ReaderSettingsCopyWith(ReaderSettings value, $Res Function(ReaderSettings) _then) = _$ReaderSettingsCopyWithImpl;
 @useResult
 $Res call({
- String fontFamily, double fontSize, int backgroundColor, double lineHeight, double paragraphIndent, double paragraphSpacing, bool hyphenation, int fontWeight, ReaderTextAlign textAlign, int? textColor, int? linkColor, int? selectionColor, double textContrast, double horizontalPadding, ReadingMode readingMode, bool enableDualPageSpread, double pageHeightFraction, double brightness
+ String fontFamily, double fontSize, int backgroundColor, double lineHeight, double paragraphIndent, double paragraphSpacing, bool hyphenation, int fontWeight, ReaderTextAlign textAlign, int? textColor, int? linkColor, int? selectionColor, double textContrast, double horizontalPadding, ReadingMode readingMode, bool enableDualPageSpread, double pageHeightFraction, bool showPageNumber, ReaderPageNumberAlignment pageNumberAlignment, double brightness
 });
 
 
@@ -65,7 +65,7 @@ class _$ReaderSettingsCopyWithImpl<$Res>
 
 /// Create a copy of ReaderSettings
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? fontFamily = null,Object? fontSize = null,Object? backgroundColor = null,Object? lineHeight = null,Object? paragraphIndent = null,Object? paragraphSpacing = null,Object? hyphenation = null,Object? fontWeight = null,Object? textAlign = null,Object? textColor = freezed,Object? linkColor = freezed,Object? selectionColor = freezed,Object? textContrast = null,Object? horizontalPadding = null,Object? readingMode = null,Object? enableDualPageSpread = null,Object? pageHeightFraction = null,Object? brightness = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? fontFamily = null,Object? fontSize = null,Object? backgroundColor = null,Object? lineHeight = null,Object? paragraphIndent = null,Object? paragraphSpacing = null,Object? hyphenation = null,Object? fontWeight = null,Object? textAlign = null,Object? textColor = freezed,Object? linkColor = freezed,Object? selectionColor = freezed,Object? textContrast = null,Object? horizontalPadding = null,Object? readingMode = null,Object? enableDualPageSpread = null,Object? pageHeightFraction = null,Object? showPageNumber = null,Object? pageNumberAlignment = null,Object? brightness = null,}) {
   return _then(_self.copyWith(
 fontFamily: null == fontFamily ? _self.fontFamily : fontFamily // ignore: cast_nullable_to_non_nullable
 as String,fontSize: null == fontSize ? _self.fontSize : fontSize // ignore: cast_nullable_to_non_nullable
@@ -84,7 +84,9 @@ as double,horizontalPadding: null == horizontalPadding ? _self.horizontalPadding
 as double,readingMode: null == readingMode ? _self.readingMode : readingMode // ignore: cast_nullable_to_non_nullable
 as ReadingMode,enableDualPageSpread: null == enableDualPageSpread ? _self.enableDualPageSpread : enableDualPageSpread // ignore: cast_nullable_to_non_nullable
 as bool,pageHeightFraction: null == pageHeightFraction ? _self.pageHeightFraction : pageHeightFraction // ignore: cast_nullable_to_non_nullable
-as double,brightness: null == brightness ? _self.brightness : brightness // ignore: cast_nullable_to_non_nullable
+as double,showPageNumber: null == showPageNumber ? _self.showPageNumber : showPageNumber // ignore: cast_nullable_to_non_nullable
+as bool,pageNumberAlignment: null == pageNumberAlignment ? _self.pageNumberAlignment : pageNumberAlignment // ignore: cast_nullable_to_non_nullable
+as ReaderPageNumberAlignment,brightness: null == brightness ? _self.brightness : brightness // ignore: cast_nullable_to_non_nullable
 as double,
   ));
 }
@@ -170,10 +172,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String fontFamily,  double fontSize,  int backgroundColor,  double lineHeight,  double paragraphIndent,  double paragraphSpacing,  bool hyphenation,  int fontWeight,  ReaderTextAlign textAlign,  int? textColor,  int? linkColor,  int? selectionColor,  double textContrast,  double horizontalPadding,  ReadingMode readingMode,  bool enableDualPageSpread,  double pageHeightFraction,  double brightness)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String fontFamily,  double fontSize,  int backgroundColor,  double lineHeight,  double paragraphIndent,  double paragraphSpacing,  bool hyphenation,  int fontWeight,  ReaderTextAlign textAlign,  int? textColor,  int? linkColor,  int? selectionColor,  double textContrast,  double horizontalPadding,  ReadingMode readingMode,  bool enableDualPageSpread,  double pageHeightFraction,  bool showPageNumber,  ReaderPageNumberAlignment pageNumberAlignment,  double brightness)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _ReaderSettings() when $default != null:
-return $default(_that.fontFamily,_that.fontSize,_that.backgroundColor,_that.lineHeight,_that.paragraphIndent,_that.paragraphSpacing,_that.hyphenation,_that.fontWeight,_that.textAlign,_that.textColor,_that.linkColor,_that.selectionColor,_that.textContrast,_that.horizontalPadding,_that.readingMode,_that.enableDualPageSpread,_that.pageHeightFraction,_that.brightness);case _:
+return $default(_that.fontFamily,_that.fontSize,_that.backgroundColor,_that.lineHeight,_that.paragraphIndent,_that.paragraphSpacing,_that.hyphenation,_that.fontWeight,_that.textAlign,_that.textColor,_that.linkColor,_that.selectionColor,_that.textContrast,_that.horizontalPadding,_that.readingMode,_that.enableDualPageSpread,_that.pageHeightFraction,_that.showPageNumber,_that.pageNumberAlignment,_that.brightness);case _:
   return orElse();
 
 }
@@ -191,10 +193,10 @@ return $default(_that.fontFamily,_that.fontSize,_that.backgroundColor,_that.line
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String fontFamily,  double fontSize,  int backgroundColor,  double lineHeight,  double paragraphIndent,  double paragraphSpacing,  bool hyphenation,  int fontWeight,  ReaderTextAlign textAlign,  int? textColor,  int? linkColor,  int? selectionColor,  double textContrast,  double horizontalPadding,  ReadingMode readingMode,  bool enableDualPageSpread,  double pageHeightFraction,  double brightness)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String fontFamily,  double fontSize,  int backgroundColor,  double lineHeight,  double paragraphIndent,  double paragraphSpacing,  bool hyphenation,  int fontWeight,  ReaderTextAlign textAlign,  int? textColor,  int? linkColor,  int? selectionColor,  double textContrast,  double horizontalPadding,  ReadingMode readingMode,  bool enableDualPageSpread,  double pageHeightFraction,  bool showPageNumber,  ReaderPageNumberAlignment pageNumberAlignment,  double brightness)  $default,) {final _that = this;
 switch (_that) {
 case _ReaderSettings():
-return $default(_that.fontFamily,_that.fontSize,_that.backgroundColor,_that.lineHeight,_that.paragraphIndent,_that.paragraphSpacing,_that.hyphenation,_that.fontWeight,_that.textAlign,_that.textColor,_that.linkColor,_that.selectionColor,_that.textContrast,_that.horizontalPadding,_that.readingMode,_that.enableDualPageSpread,_that.pageHeightFraction,_that.brightness);case _:
+return $default(_that.fontFamily,_that.fontSize,_that.backgroundColor,_that.lineHeight,_that.paragraphIndent,_that.paragraphSpacing,_that.hyphenation,_that.fontWeight,_that.textAlign,_that.textColor,_that.linkColor,_that.selectionColor,_that.textContrast,_that.horizontalPadding,_that.readingMode,_that.enableDualPageSpread,_that.pageHeightFraction,_that.showPageNumber,_that.pageNumberAlignment,_that.brightness);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -211,10 +213,10 @@ return $default(_that.fontFamily,_that.fontSize,_that.backgroundColor,_that.line
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String fontFamily,  double fontSize,  int backgroundColor,  double lineHeight,  double paragraphIndent,  double paragraphSpacing,  bool hyphenation,  int fontWeight,  ReaderTextAlign textAlign,  int? textColor,  int? linkColor,  int? selectionColor,  double textContrast,  double horizontalPadding,  ReadingMode readingMode,  bool enableDualPageSpread,  double pageHeightFraction,  double brightness)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String fontFamily,  double fontSize,  int backgroundColor,  double lineHeight,  double paragraphIndent,  double paragraphSpacing,  bool hyphenation,  int fontWeight,  ReaderTextAlign textAlign,  int? textColor,  int? linkColor,  int? selectionColor,  double textContrast,  double horizontalPadding,  ReadingMode readingMode,  bool enableDualPageSpread,  double pageHeightFraction,  bool showPageNumber,  ReaderPageNumberAlignment pageNumberAlignment,  double brightness)?  $default,) {final _that = this;
 switch (_that) {
 case _ReaderSettings() when $default != null:
-return $default(_that.fontFamily,_that.fontSize,_that.backgroundColor,_that.lineHeight,_that.paragraphIndent,_that.paragraphSpacing,_that.hyphenation,_that.fontWeight,_that.textAlign,_that.textColor,_that.linkColor,_that.selectionColor,_that.textContrast,_that.horizontalPadding,_that.readingMode,_that.enableDualPageSpread,_that.pageHeightFraction,_that.brightness);case _:
+return $default(_that.fontFamily,_that.fontSize,_that.backgroundColor,_that.lineHeight,_that.paragraphIndent,_that.paragraphSpacing,_that.hyphenation,_that.fontWeight,_that.textAlign,_that.textColor,_that.linkColor,_that.selectionColor,_that.textContrast,_that.horizontalPadding,_that.readingMode,_that.enableDualPageSpread,_that.pageHeightFraction,_that.showPageNumber,_that.pageNumberAlignment,_that.brightness);case _:
   return null;
 
 }
@@ -226,7 +228,7 @@ return $default(_that.fontFamily,_that.fontSize,_that.backgroundColor,_that.line
 @JsonSerializable()
 
 class _ReaderSettings extends ReaderSettings {
-  const _ReaderSettings({this.fontFamily = 'sans-serif', this.fontSize = 16.0, this.backgroundColor = 0xFF121212, this.lineHeight = 1.5, this.paragraphIndent = 1.5, this.paragraphSpacing = 0.5, this.hyphenation = false, this.fontWeight = 400, this.textAlign = ReaderTextAlign.original, this.textColor, this.linkColor, this.selectionColor, this.textContrast = 1.0, this.horizontalPadding = 20.0, this.readingMode = ReadingMode.vertical, this.enableDualPageSpread = true, this.pageHeightFraction = 1.0, this.brightness = 1.0}): super._();
+  const _ReaderSettings({this.fontFamily = 'sans-serif', this.fontSize = 16.0, this.backgroundColor = 0xFF121212, this.lineHeight = 1.5, this.paragraphIndent = 1.5, this.paragraphSpacing = 0.5, this.hyphenation = false, this.fontWeight = 400, this.textAlign = ReaderTextAlign.original, this.textColor, this.linkColor, this.selectionColor, this.textContrast = 1.0, this.horizontalPadding = 20.0, this.readingMode = ReadingMode.vertical, this.enableDualPageSpread = true, this.pageHeightFraction = 1.0, this.showPageNumber = true, this.pageNumberAlignment = ReaderPageNumberAlignment.center, this.brightness = 1.0}): super._();
   factory _ReaderSettings.fromJson(Map<String, dynamic> json) => _$ReaderSettingsFromJson(json);
 
 @override@JsonKey() final  String fontFamily;
@@ -246,6 +248,8 @@ class _ReaderSettings extends ReaderSettings {
 @override@JsonKey() final  ReadingMode readingMode;
 @override@JsonKey() final  bool enableDualPageSpread;
 @override@JsonKey() final  double pageHeightFraction;
+@override@JsonKey() final  bool showPageNumber;
+@override@JsonKey() final  ReaderPageNumberAlignment pageNumberAlignment;
 @override@JsonKey() final  double brightness;
 
 /// Create a copy of ReaderSettings
@@ -261,16 +265,16 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _ReaderSettings&&(identical(other.fontFamily, fontFamily) || other.fontFamily == fontFamily)&&(identical(other.fontSize, fontSize) || other.fontSize == fontSize)&&(identical(other.backgroundColor, backgroundColor) || other.backgroundColor == backgroundColor)&&(identical(other.lineHeight, lineHeight) || other.lineHeight == lineHeight)&&(identical(other.paragraphIndent, paragraphIndent) || other.paragraphIndent == paragraphIndent)&&(identical(other.paragraphSpacing, paragraphSpacing) || other.paragraphSpacing == paragraphSpacing)&&(identical(other.hyphenation, hyphenation) || other.hyphenation == hyphenation)&&(identical(other.fontWeight, fontWeight) || other.fontWeight == fontWeight)&&(identical(other.textAlign, textAlign) || other.textAlign == textAlign)&&(identical(other.textColor, textColor) || other.textColor == textColor)&&(identical(other.linkColor, linkColor) || other.linkColor == linkColor)&&(identical(other.selectionColor, selectionColor) || other.selectionColor == selectionColor)&&(identical(other.textContrast, textContrast) || other.textContrast == textContrast)&&(identical(other.horizontalPadding, horizontalPadding) || other.horizontalPadding == horizontalPadding)&&(identical(other.readingMode, readingMode) || other.readingMode == readingMode)&&(identical(other.enableDualPageSpread, enableDualPageSpread) || other.enableDualPageSpread == enableDualPageSpread)&&(identical(other.pageHeightFraction, pageHeightFraction) || other.pageHeightFraction == pageHeightFraction)&&(identical(other.brightness, brightness) || other.brightness == brightness));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _ReaderSettings&&(identical(other.fontFamily, fontFamily) || other.fontFamily == fontFamily)&&(identical(other.fontSize, fontSize) || other.fontSize == fontSize)&&(identical(other.backgroundColor, backgroundColor) || other.backgroundColor == backgroundColor)&&(identical(other.lineHeight, lineHeight) || other.lineHeight == lineHeight)&&(identical(other.paragraphIndent, paragraphIndent) || other.paragraphIndent == paragraphIndent)&&(identical(other.paragraphSpacing, paragraphSpacing) || other.paragraphSpacing == paragraphSpacing)&&(identical(other.hyphenation, hyphenation) || other.hyphenation == hyphenation)&&(identical(other.fontWeight, fontWeight) || other.fontWeight == fontWeight)&&(identical(other.textAlign, textAlign) || other.textAlign == textAlign)&&(identical(other.textColor, textColor) || other.textColor == textColor)&&(identical(other.linkColor, linkColor) || other.linkColor == linkColor)&&(identical(other.selectionColor, selectionColor) || other.selectionColor == selectionColor)&&(identical(other.textContrast, textContrast) || other.textContrast == textContrast)&&(identical(other.horizontalPadding, horizontalPadding) || other.horizontalPadding == horizontalPadding)&&(identical(other.readingMode, readingMode) || other.readingMode == readingMode)&&(identical(other.enableDualPageSpread, enableDualPageSpread) || other.enableDualPageSpread == enableDualPageSpread)&&(identical(other.pageHeightFraction, pageHeightFraction) || other.pageHeightFraction == pageHeightFraction)&&(identical(other.showPageNumber, showPageNumber) || other.showPageNumber == showPageNumber)&&(identical(other.pageNumberAlignment, pageNumberAlignment) || other.pageNumberAlignment == pageNumberAlignment)&&(identical(other.brightness, brightness) || other.brightness == brightness));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,fontFamily,fontSize,backgroundColor,lineHeight,paragraphIndent,paragraphSpacing,hyphenation,fontWeight,textAlign,textColor,linkColor,selectionColor,textContrast,horizontalPadding,readingMode,enableDualPageSpread,pageHeightFraction,brightness);
+int get hashCode => Object.hashAll([runtimeType,fontFamily,fontSize,backgroundColor,lineHeight,paragraphIndent,paragraphSpacing,hyphenation,fontWeight,textAlign,textColor,linkColor,selectionColor,textContrast,horizontalPadding,readingMode,enableDualPageSpread,pageHeightFraction,showPageNumber,pageNumberAlignment,brightness]);
 
 @override
 String toString() {
-  return 'ReaderSettings(fontFamily: $fontFamily, fontSize: $fontSize, backgroundColor: $backgroundColor, lineHeight: $lineHeight, paragraphIndent: $paragraphIndent, paragraphSpacing: $paragraphSpacing, hyphenation: $hyphenation, fontWeight: $fontWeight, textAlign: $textAlign, textColor: $textColor, linkColor: $linkColor, selectionColor: $selectionColor, textContrast: $textContrast, horizontalPadding: $horizontalPadding, readingMode: $readingMode, enableDualPageSpread: $enableDualPageSpread, pageHeightFraction: $pageHeightFraction, brightness: $brightness)';
+  return 'ReaderSettings(fontFamily: $fontFamily, fontSize: $fontSize, backgroundColor: $backgroundColor, lineHeight: $lineHeight, paragraphIndent: $paragraphIndent, paragraphSpacing: $paragraphSpacing, hyphenation: $hyphenation, fontWeight: $fontWeight, textAlign: $textAlign, textColor: $textColor, linkColor: $linkColor, selectionColor: $selectionColor, textContrast: $textContrast, horizontalPadding: $horizontalPadding, readingMode: $readingMode, enableDualPageSpread: $enableDualPageSpread, pageHeightFraction: $pageHeightFraction, showPageNumber: $showPageNumber, pageNumberAlignment: $pageNumberAlignment, brightness: $brightness)';
 }
 
 
@@ -281,7 +285,7 @@ abstract mixin class _$ReaderSettingsCopyWith<$Res> implements $ReaderSettingsCo
   factory _$ReaderSettingsCopyWith(_ReaderSettings value, $Res Function(_ReaderSettings) _then) = __$ReaderSettingsCopyWithImpl;
 @override @useResult
 $Res call({
- String fontFamily, double fontSize, int backgroundColor, double lineHeight, double paragraphIndent, double paragraphSpacing, bool hyphenation, int fontWeight, ReaderTextAlign textAlign, int? textColor, int? linkColor, int? selectionColor, double textContrast, double horizontalPadding, ReadingMode readingMode, bool enableDualPageSpread, double pageHeightFraction, double brightness
+ String fontFamily, double fontSize, int backgroundColor, double lineHeight, double paragraphIndent, double paragraphSpacing, bool hyphenation, int fontWeight, ReaderTextAlign textAlign, int? textColor, int? linkColor, int? selectionColor, double textContrast, double horizontalPadding, ReadingMode readingMode, bool enableDualPageSpread, double pageHeightFraction, bool showPageNumber, ReaderPageNumberAlignment pageNumberAlignment, double brightness
 });
 
 
@@ -298,7 +302,7 @@ class __$ReaderSettingsCopyWithImpl<$Res>
 
 /// Create a copy of ReaderSettings
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? fontFamily = null,Object? fontSize = null,Object? backgroundColor = null,Object? lineHeight = null,Object? paragraphIndent = null,Object? paragraphSpacing = null,Object? hyphenation = null,Object? fontWeight = null,Object? textAlign = null,Object? textColor = freezed,Object? linkColor = freezed,Object? selectionColor = freezed,Object? textContrast = null,Object? horizontalPadding = null,Object? readingMode = null,Object? enableDualPageSpread = null,Object? pageHeightFraction = null,Object? brightness = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? fontFamily = null,Object? fontSize = null,Object? backgroundColor = null,Object? lineHeight = null,Object? paragraphIndent = null,Object? paragraphSpacing = null,Object? hyphenation = null,Object? fontWeight = null,Object? textAlign = null,Object? textColor = freezed,Object? linkColor = freezed,Object? selectionColor = freezed,Object? textContrast = null,Object? horizontalPadding = null,Object? readingMode = null,Object? enableDualPageSpread = null,Object? pageHeightFraction = null,Object? showPageNumber = null,Object? pageNumberAlignment = null,Object? brightness = null,}) {
   return _then(_ReaderSettings(
 fontFamily: null == fontFamily ? _self.fontFamily : fontFamily // ignore: cast_nullable_to_non_nullable
 as String,fontSize: null == fontSize ? _self.fontSize : fontSize // ignore: cast_nullable_to_non_nullable
@@ -317,7 +321,9 @@ as double,horizontalPadding: null == horizontalPadding ? _self.horizontalPadding
 as double,readingMode: null == readingMode ? _self.readingMode : readingMode // ignore: cast_nullable_to_non_nullable
 as ReadingMode,enableDualPageSpread: null == enableDualPageSpread ? _self.enableDualPageSpread : enableDualPageSpread // ignore: cast_nullable_to_non_nullable
 as bool,pageHeightFraction: null == pageHeightFraction ? _self.pageHeightFraction : pageHeightFraction // ignore: cast_nullable_to_non_nullable
-as double,brightness: null == brightness ? _self.brightness : brightness // ignore: cast_nullable_to_non_nullable
+as double,showPageNumber: null == showPageNumber ? _self.showPageNumber : showPageNumber // ignore: cast_nullable_to_non_nullable
+as bool,pageNumberAlignment: null == pageNumberAlignment ? _self.pageNumberAlignment : pageNumberAlignment // ignore: cast_nullable_to_non_nullable
+as ReaderPageNumberAlignment,brightness: null == brightness ? _self.brightness : brightness // ignore: cast_nullable_to_non_nullable
 as double,
   ));
 }

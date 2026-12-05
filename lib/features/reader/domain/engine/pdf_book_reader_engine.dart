@@ -30,6 +30,8 @@ class PdfBookReaderEngine implements BookReaderEngine {
   @override
   String get supportedFormat => 'pdf';
 
+  int get pageCount => _pageCount;
+
   @override
   Future<void> loadBook(Uint8List bookData) async {
     final generation = ++_documentGeneration;

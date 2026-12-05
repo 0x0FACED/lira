@@ -24,7 +24,7 @@ You can also open **Settings → Customize reader** to try the controls on the b
 
 Open **Aa** to adjust how the page looks. The settings appear alongside the book on larger screens or in a bottom panel on phones. Adjust the typeface, weight, size, line and paragraph spacing, first-line indent, alignment, margins, and hyphenation. In **Layout → Horizontal**, **Page height** adjusts the text area from 65% to 100% of the available height. The bottom stays in place and the reader keeps your passage visible. A two-page spread is available on wider screens.
 
-The number below the page follows your reading position. Paginated EPUB shows the first visible page of a spread and uses a chapter-relative number if earlier chapters have not been paginated yet. In scrolling EPUB, `≈` marks an estimate when a book page count is available. PDF uses the document's page number.
+In **Layout**, use **Show page number** to hide or show the number below the page, then choose its position: left, center, or right. In paginated EPUB and FB2, `32/455` means the first visible page and the total for the current layout. The number appears after pagination finishes; you can start reading before then. Scrolling mode keeps the `≈` marker when an estimate is available. PDF uses the document's own page count. The number is not a navigation control.
 
 The **Colors** tab offers Day, Paper, Dark, and Warm evening palettes, custom text and background colors, text contrast, and separate page dimming. You can preview changes on the current book or the bundled sample.
 

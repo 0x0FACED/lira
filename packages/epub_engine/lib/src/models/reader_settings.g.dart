@@ -30,6 +30,13 @@ _ReaderSettings _$ReaderSettingsFromJson(
       ReadingMode.vertical,
   enableDualPageSpread: json['enableDualPageSpread'] as bool? ?? true,
   pageHeightFraction: (json['pageHeightFraction'] as num?)?.toDouble() ?? 1.0,
+  showPageNumber: json['showPageNumber'] as bool? ?? true,
+  pageNumberAlignment:
+      $enumDecodeNullable(
+        _$ReaderPageNumberAlignmentEnumMap,
+        json['pageNumberAlignment'],
+      ) ??
+      ReaderPageNumberAlignment.center,
   brightness: (json['brightness'] as num?)?.toDouble() ?? 1.0,
 );
 
@@ -52,6 +59,9 @@ Map<String, dynamic> _$ReaderSettingsToJson(_ReaderSettings instance) =>
       'readingMode': _$ReadingModeEnumMap[instance.readingMode]!,
       'enableDualPageSpread': instance.enableDualPageSpread,
       'pageHeightFraction': instance.pageHeightFraction,
+      'showPageNumber': instance.showPageNumber,
+      'pageNumberAlignment':
+          _$ReaderPageNumberAlignmentEnumMap[instance.pageNumberAlignment]!,
       'brightness': instance.brightness,
     };
 
@@ -64,4 +74,10 @@ const _$ReaderTextAlignEnumMap = {
 const _$ReadingModeEnumMap = {
   ReadingMode.vertical: 'vertical',
   ReadingMode.horizontal: 'horizontal',
+};
+
+const _$ReaderPageNumberAlignmentEnumMap = {
+  ReaderPageNumberAlignment.left: 'left',
+  ReaderPageNumberAlignment.center: 'center',
+  ReaderPageNumberAlignment.right: 'right',
 };

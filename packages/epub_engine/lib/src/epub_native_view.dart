@@ -66,6 +66,14 @@ class _PaginationWork {
   final List<_PageInfo> pages = [];
   final Set<int> completedChapters = {};
   final Map<int, Iterator<_PageInfo>> iterators = {};
+  final Map<int, int> renderedCounts = {};
+  final Map<int, int> pageCounts = {};
+  Iterator<_PageInfo>? countIterator;
+  int? countChapter;
+  List<ContentElement>? countElements;
+  int countedPages = 0;
+  int nextCountChapter = 0;
+  List<int>? pageOffsets;
 
   _PaginationWork(this.geometry, int chapterCount, int firstChapter)
     : chapters = [
@@ -514,6 +522,7 @@ class _RasterImageData {
   ImageStream? stream;
   ImageStreamListener? listener;
   double? aspectRatio;
+  bool resolved = false;
   bool layoutPending = false;
 
   _RasterImageData(Uint8List bytes)
@@ -641,10 +650,9 @@ class EpubNativeView extends StatefulWidget {
   /// Consumers can persist this locator with their last known percentage.
   final ValueChanged<EpubLocation>? onPositionBeforeProgress;
 
-  /// One-based first visible page, book-relative only when earlier page counts
-  /// are known. Published after a completed layout, never during a curl.
-  final void Function(int pageNumber, {required bool chapterRelative})?
-  onPaginatedPageChanged;
+  /// Exact one-based first visible page and total for the current book layout.
+  /// Null while counting/reflowing; published after layout, never during a curl.
+  final ValueChanged<({int current, int total})?>? onPaginatedPageChanged;
   final void Function(String text, String location)? onTextSelected;
 
   /// The active selection edge's line-height rect in global logical pixels.
@@ -727,8 +735,10 @@ class EpubNativeViewState extends State<EpubNativeView>
   (Size, EdgeInsets)? _lastPaginationGeometry;
   _PaginationWork? _paginationWork;
   int? _paginationFrameCallback;
+  bool _countingPages = false;
   _VisiblePagination? _retainedPagination;
-  (int, bool)? _lastPageReport;
+  ({int current, int total})? _lastPageReport;
+  bool _hasPageReport = false;
   bool _pageReportScheduled = false;
   bool? _queuedPageTurn;
   final GlobalKey _pageBoundaryKey = GlobalKey();
@@ -803,6 +813,13 @@ class EpubNativeViewState extends State<EpubNativeView>
       _lastSelectionAnchor = null;
       _scheduleSelectionAnchor();
     }
+    if ((oldWidget.onPaginatedPageChanged == null) !=
+        (widget.onPaginatedPageChanged == null)) {
+      _hasPageReport = false;
+      _schedulePaginatedPageReport();
+      _schedulePagination();
+      _reportProgressAfterLayout();
+    }
     final highlightsChanged = !listEquals(
       oldWidget.highlights,
       widget.highlights,
@@ -845,7 +862,7 @@ class EpubNativeViewState extends State<EpubNativeView>
 
     if (oldWidget.epub != widget.epub) {
       _retainedPagination = null;
-      _lastPageReport = null;
+      _hasPageReport = false;
       for (final image in _rasterImages.values) {
         image.stopListening();
       }
@@ -877,7 +894,7 @@ class EpubNativeViewState extends State<EpubNativeView>
     if (needsRepagination) {
       if (widget.settings.readingMode == ReadingMode.vertical) {
         _retainedPagination = null;
-        _lastPageReport = null;
+        _hasPageReport = false;
       }
       _clearPageTurn();
       _hasActiveSelection = false;
@@ -2127,6 +2144,7 @@ class EpubNativeViewState extends State<EpubNativeView>
         _logicalLocation = resolvedTarget;
         _reportProgress();
         _schedulePaginatedPageReport();
+        _schedulePagination();
         return;
       }
       // Vertical layout starts at this exact measured chapter/caret in its
@@ -2288,6 +2306,7 @@ class EpubNativeViewState extends State<EpubNativeView>
     );
     _hasActiveSelection = false;
     _schedulePaginatedPageReport();
+    _schedulePagination();
   }
 
   void _requestPageTurn(bool forward) {
@@ -2467,46 +2486,56 @@ class EpubNativeViewState extends State<EpubNativeView>
   void _schedulePaginatedPageReport() {
     if (_pageReportScheduled || widget.onPaginatedPageChanged == null) return;
     _pageReportScheduled = true;
-    final book = widget.epub;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _pageReportScheduled = false;
-      if (!mounted ||
-          widget.epub != book ||
-          widget.settings.readingMode != ReadingMode.horizontal ||
-          _pendingRestore != null ||
-          _pageTurnImage != null ||
-          _paginatedPages.isEmpty) {
+      if (!mounted || widget.onPaginatedPageChanged == null) return;
+      ({int current, int total})? report;
+      final work = _paginationWork;
+      if (widget.settings.readingMode == ReadingMode.horizontal &&
+          !_imageLayoutScheduled &&
+          !_imageLayoutDeferred &&
+          _pendingRestore == null &&
+          _pageTurnImage == null &&
+          _retainedPagination == null &&
+          _paginatedPages.isNotEmpty &&
+          work != null &&
+          work.pageCounts.length == widget.epub.chapters.length) {
+        final page = _paginatedPages[_currentPageIndex];
+        var offsets = work.pageOffsets;
+        if (offsets == null) {
+          offsets = [0];
+          for (
+            var chapter = 0;
+            chapter < widget.epub.chapters.length;
+            chapter++
+          ) {
+            offsets.add(offsets.last + work.pageCounts[chapter]!);
+          }
+          work.pageOffsets = offsets;
+        }
+        report = (
+          current: offsets[page.chapterIndex] + page.pageIndex + 1,
+          total: offsets.last,
+        );
+      } else if (_pageTurnImage != null) {
         return;
       }
-      final page = _paginatedPages[_currentPageIndex];
-      final completed = _paginationWork!.completedChapters;
-      var chapterRelative = false;
-      for (var chapter = 0; chapter < page.chapterIndex; chapter++) {
-        if (!completed.contains(chapter)) {
-          chapterRelative = true;
-          break;
-        }
-      }
-      final number = chapterRelative
-          ? page.pageIndex + 1
-          : _currentPageIndex + 1;
-      final report = (number, chapterRelative);
-      if (_lastPageReport == report) return;
+      if (_hasPageReport && _lastPageReport == report) return;
+      _hasPageReport = true;
       _lastPageReport = report;
-      widget.onPaginatedPageChanged?.call(
-        number,
-        chapterRelative: chapterRelative,
-      );
+      widget.onPaginatedPageChanged?.call(report);
     });
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void _invalidatePagination() {
     _cancelPaginationCallback();
+    if (_paginationWork case final work?) _forgetCountedChapter(work);
     _paginationWork = null;
     _paginatedPages = [];
     _lastPaginationGeometry = null;
     _queuedPageTurn = null;
+    _schedulePaginatedPageReport();
   }
 
   int? _paginationDemand(_PaginationWork work) {
@@ -2579,15 +2608,20 @@ class EpubNativeViewState extends State<EpubNativeView>
     return null;
   }
 
+  bool _needsPageCount(_PaginationWork work) =>
+      widget.onPaginatedPageChanged != null &&
+      _pendingRestore == null &&
+      _retainedPagination == null &&
+      work.pageCounts.length < widget.epub.chapters.length;
+
   void _schedulePagination() {
     final work = _paginationWork;
     if (_paginationFrameCallback != null ||
         work == null ||
-        work.isComplete ||
         !mounted ||
         _pageTurnImage != null ||
         widget.settings.readingMode != ReadingMode.horizontal ||
-        (work.pages.isNotEmpty && _paginationDemand(work) == null)) {
+        (_paginationDemand(work) == null && !_needsPageCount(work))) {
       return;
     }
     _paginationFrameCallback = WidgetsBinding.instance.scheduleFrameCallback((
@@ -2595,9 +2629,19 @@ class EpubNativeViewState extends State<EpubNativeView>
     ) {
       _paginationFrameCallback = null;
       if (!mounted || !identical(work, _paginationWork)) return;
-      // Inserting earlier pages would invalidate an in-flight curl's indices.
+      // Navigation and its two-turn lookahead always outrank the book count.
       if (_pageTurnImage == null) {
-        setState(() => _runPaginationSlice(work));
+        if (_paginationDemand(work) != null) {
+          setState(() => _runPaginationSlice(work));
+        } else if (_needsPageCount(work)) {
+          _countingPages = true;
+          try {
+            _runPageCountSlice(work);
+          } finally {
+            _countingPages = false;
+          }
+        }
+        _schedulePaginatedPageReport();
         if (_queuedPageTurn case final direction?) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted &&
@@ -2610,6 +2654,76 @@ class EpubNativeViewState extends State<EpubNativeView>
       }
       _schedulePagination();
     });
+  }
+
+  void _forgetCountedElements(Iterable<ContentElement> elements) {
+    for (final element in elements) {
+      if (element is TextBlock) {
+        _forgetTextPresentation(element);
+        _hyphenationOffsets.remove(element);
+      } else if (element is TableBlock) {
+        _tableLayouts.remove(element);
+        for (final cell in element.cells) {
+          _forgetCountedElements(cell.elements);
+        }
+      }
+    }
+  }
+
+  void _forgetCountedChapter(_PaginationWork work) {
+    final elements = work.countElements;
+    if (elements == null) return;
+    _forgetCountedElements(elements);
+    work.countElements = null;
+  }
+
+  void _runPageCountSlice(_PaginationWork work) {
+    final watch = Stopwatch()..start();
+    final size = work.geometry.$1;
+    final insets = work.geometry.$2;
+    do {
+      if (work.countIterator == null) {
+        while (work.pageCounts.containsKey(work.nextCountChapter)) {
+          work.nextCountChapter++;
+        }
+        final chapter = work.nextCountChapter;
+        work.countChapter = chapter;
+        // Continue a measured prefix instead of measuring it a second time.
+        work.countIterator = work.iterators.remove(chapter);
+        work.countedPages = work.countIterator == null
+            ? 0
+            : work.renderedCounts[chapter] ?? 0;
+        if (work.countIterator == null) {
+          var elements = _parsedChapters[chapter];
+          if (elements == null) {
+            // Only the active counting chapter owns an unmounted source tree.
+            elements = _chapterParser(chapter).parse();
+            work.countElements = elements;
+            _chapterWeights[chapter] = elements.isEmpty
+                ? 0
+                : elements.last.charEnd;
+          }
+          work.countIterator = _paginateChapter(
+            chapter,
+            size.width - insets.horizontal,
+            size.height - insets.vertical,
+            source: elements,
+          ).iterator;
+        }
+      }
+      final chapter = work.countChapter!;
+      final iterator = work.countIterator!;
+      if (iterator.moveNext()) {
+        work.countedPages = iterator.current.pageIndex + 1;
+        _forgetCountedElements(iterator.current.elements);
+      } else {
+        work.pageCounts[chapter] = work.countedPages;
+        _forgetCountedChapter(work);
+        work.countIterator = null;
+        work.countChapter = null;
+      }
+    } while (work.pageCounts.length < widget.epub.chapters.length &&
+        watch.elapsedMicroseconds < 2000);
   }
 
   void _runPaginationSlice(_PaginationWork work) {
@@ -2631,11 +2745,27 @@ class EpubNativeViewState extends State<EpubNativeView>
       );
       if (!iterator.moveNext()) {
         work.completedChapters.add(chapter);
+        work.pageCounts[chapter] = work.renderedCounts[chapter] ?? 0;
         work.iterators.remove(chapter);
         work.chapters.removeAt(0);
         continue;
       }
       final page = iterator.current;
+      final rendered = work.renderedCounts[chapter] ?? 0;
+      if (page.pageIndex < rendered) {
+        // A count-only continuation intentionally retained no rendered pages.
+        _forgetCountedElements(page.elements);
+        continue;
+      }
+      work.renderedCounts[chapter] = page.pageIndex + 1;
+      if (work.countChapter == chapter &&
+          work.countedPages == page.pageIndex + 1) {
+        // Navigation caught the counter: reuse its remaining iterator.
+        work.iterators[chapter] = work.countIterator!;
+        _forgetCountedChapter(work);
+        work.countIterator = null;
+        work.countChapter = null;
+      }
       var low = 0;
       var high = work.pages.length;
       while (low < high) {
@@ -2714,10 +2844,12 @@ class EpubNativeViewState extends State<EpubNativeView>
   Iterable<_PageInfo> _paginateChapter(
     int chapter,
     double contentWidth,
-    double contentHeight,
-  ) sync* {
-    _parseChapter(chapter);
-    final elements = _parsedChapters[chapter] ?? const <ContentElement>[];
+    double contentHeight, {
+    List<ContentElement>? source,
+  }) sync* {
+    if (source == null) _parseChapter(chapter);
+    final elements =
+        source ?? _parsedChapters[chapter] ?? const <ContentElement>[];
     var currentElements = <ContentElement>[];
     var currentHeight = 0.0;
     var pageIndex = 0;
@@ -4191,11 +4323,13 @@ class EpubNativeViewState extends State<EpubNativeView>
     );
   }
 
-  _RasterImageData _rasterImage(ImageBlock block) {
-    final cached = _rasterImages[block.bytes];
-    if (cached != null) return cached;
-    final data = _RasterImageData(block.bytes);
-    _rasterImages[block.bytes] = data;
+  _RasterImageData _rasterImage(ImageBlock block, {bool decode = true}) {
+    final data = _rasterImages.putIfAbsent(
+      block.bytes,
+      () => _RasterImageData(block.bytes),
+    );
+    if (!decode || data.resolved) return data;
+    data.resolved = true;
     data.stream = data.provider.resolve(createLocalImageConfiguration(context));
     data.listener = ImageStreamListener(
       (info, synchronousCall) {
@@ -4209,6 +4343,7 @@ class EpubNativeViewState extends State<EpubNativeView>
       },
       onError: (Object error, StackTrace? stack) {
         data.stopListening();
+        if (data.layoutPending) _schedulePaginatedPageReport();
       },
     );
     data.stream!.addListener(data.listener!);
@@ -4223,8 +4358,11 @@ class EpubNativeViewState extends State<EpubNativeView>
     if (block.isSvg || (!painted && block.aspectRatio != null)) {
       return block.aspectRatio;
     }
-    final data = _rasterImage(block);
+    final data = _rasterImage(block, decode: false);
     if (forLayout) data.layoutPending = true;
+    // Unvisited images use the same fallback as rendering until first needed.
+    // Counting must not fill the image cache with decoded off-screen bitmaps.
+    if (data.aspectRatio == null && !_countingPages) _rasterImage(block);
     return data.aspectRatio;
   }
 

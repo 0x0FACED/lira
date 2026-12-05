@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_components.dart';
 import '../../../l10n/app_localizations.dart';
+import '../../reader/presentation/reader_page_folio.dart';
 import '../data/settings_provider.dart';
 import 'reader_page_dimming.dart';
 import 'settings_panel.dart';
@@ -396,6 +397,15 @@ class _ReaderSample extends ConsumerStatefulWidget {
 
 class _ReaderSampleState extends ConsumerState<_ReaderSample> {
   late final Future<ParsedEpub> _book = _load();
+  final _folio = ValueNotifier<({int current, int total})?>(null);
+
+  void _reportFolio(({int current, int total})? folio) => _folio.value = folio;
+
+  @override
+  void dispose() {
+    _folio.dispose();
+    super.dispose();
+  }
 
   Future<ParsedEpub> _load() async {
     final bytes = await rootBundle.load('assets/reader/reading_sample.epub');
@@ -441,17 +451,46 @@ class _ReaderSampleState extends ConsumerState<_ReaderSample> {
               ),
             );
           }
+          final showFolio =
+              settings.showPageNumber &&
+              settings.readingMode == ReadingMode.horizontal;
+          final theme = Theme.of(context);
+          final folioStyle = theme.textTheme.bodySmall!.copyWith(
+            color: settings.resolvedTextColor,
+          );
           return SafeArea(
             child: ReaderPageDimming(
               brightness: settings.brightness,
-              child: EpubNativeView(
-                epub: book,
-                settings: settings,
-                theme: Theme.of(context),
-                initialLocation: EpubLocation.fromPosition(
-                  chapterIndex: l10n.localeName.startsWith('ru') ? 0 : 1,
-                  hasExactCharOffset: true,
-                ),
+              child: Column(
+                children: [
+                  Expanded(
+                    child: EpubNativeView(
+                      epub: book,
+                      settings: settings,
+                      theme: theme,
+                      initialLocation: EpubLocation.fromPosition(
+                        chapterIndex: l10n.localeName.startsWith('ru') ? 0 : 1,
+                        hasExactCharOffset: true,
+                      ),
+                      onPaginatedPageChanged: showFolio ? _reportFolio : null,
+                    ),
+                  ),
+                  if (showFolio)
+                    SizedBox(
+                      height: ReaderPageFolio.extent(context, folioStyle),
+                      child: ValueListenableBuilder(
+                        valueListenable: _folio,
+                        builder: (_, folio, _) => folio == null
+                            ? const SizedBox.shrink()
+                            : ReaderPageFolio(
+                                current: folio.current,
+                                total: folio.total,
+                                alignment: settings.pageNumberAlignment,
+                                style: folioStyle,
+                              ),
+                      ),
+                    ),
+                ],
               ),
             ),
           );

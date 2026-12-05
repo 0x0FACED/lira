@@ -9,6 +9,8 @@ enum ReadingMode { vertical, horizontal }
 
 enum ReaderTextAlign { original, left, justify }
 
+enum ReaderPageNumberAlignment { left, center, right }
+
 @freezed
 abstract class ReaderSettings with _$ReaderSettings {
   const ReaderSettings._();
@@ -34,6 +36,9 @@ abstract class ReaderSettings with _$ReaderSettings {
     @Default(ReadingMode.vertical) ReadingMode readingMode,
     @Default(true) bool enableDualPageSpread,
     @Default(1.0) double pageHeightFraction,
+    @Default(true) bool showPageNumber,
+    @Default(ReaderPageNumberAlignment.center)
+    ReaderPageNumberAlignment pageNumberAlignment,
     @Default(1.0) double brightness,
   }) = _ReaderSettings;
 

@@ -32,6 +32,7 @@ import '../domain/models/book_location.dart';
 import '../domain/models/book_search.dart';
 import '../domain/models/bookmark_region.dart';
 import 'reader_annotations_panel.dart';
+import 'reader_page_folio.dart';
 import 'reader_search_controller.dart';
 import 'reader_search_panel.dart';
 
@@ -58,9 +59,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   EdgeInsets? _androidBarInsets;
   final _currentChapter = ValueNotifier<TOCItem?>(null);
-  final _paginatedFolio = ValueNotifier<({int number, bool chapterRelative})?>(
-    null,
-  );
+  final _paginatedFolio = ValueNotifier<({int current, int total})?>(null);
   final ValueNotifier<_ReaderProgressState> _progressNotifier = ValueNotifier(
     const _ReaderProgressState(fraction: 0),
   );
@@ -150,12 +149,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
               _recordReadingPosition(location);
             }
           },
-          onPaginatedPageChanged: (number, {required chapterRelative}) {
+          onPaginatedPageChanged: (folio) {
             if (mounted && generation == _loadGeneration) {
-              _paginatedFolio.value = (
-                number: number,
-                chapterRelative: chapterRelative,
-              );
+              _paginatedFolio.value = folio;
             }
           },
         );
@@ -634,20 +630,12 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
             final chapterStyle = chromeTheme.textTheme.bodySmall!.copyWith(
               color: chromeTheme.colorScheme.onSurfaceVariant,
             );
-            final folioStyle = chapterStyle.copyWith(
-              fontFeatures: const [FontFeature.tabularFigures()],
-            );
             final hasFolio =
-                paginated ||
-                widget.book.format == 'pdf' ||
-                widget.book.pageCount > 0;
-            final chapterExtent =
-                (MediaQuery.textScalerOf(
-                          context,
-                        ).scale(chapterStyle.fontSize ?? 12) *
-                        (chapterStyle.height ?? 1.5))
-                    .ceilToDouble() +
-                2 * AppSpacing.xs;
+                settings.showPageNumber &&
+                (paginated ||
+                    engine is PdfBookReaderEngine ||
+                    widget.book.pageCount > 0);
+            final chapterExtent = ReaderPageFolio.extent(context, chapterStyle);
             final chapterTop = paginated
                 ? stableInsets!.top
                 : media.padding.top +
@@ -742,16 +730,16 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                               id: _ReaderPageSlot.folio,
                               child: SizedBox(
                                 height: chapterExtent,
-                                child: IgnorePointer(
-                                  child: ColoredBox(
-                                    color: chromeTheme.colorScheme.surface,
-                                    child: Center(
-                                      child: _buildFolio(
-                                        paginated: paginated,
-                                        visible: paginated || !chromeVisible,
-                                        style: folioStyle,
-                                      ),
-                                    ),
+                                child: ColoredBox(
+                                  color: chromeTheme.colorScheme.surface,
+                                  child: _buildFolio(
+                                    paginated: paginated,
+                                    visible: paginated || !chromeVisible,
+                                    style: chapterStyle,
+                                    alignment: settings.pageNumberAlignment,
+                                    pdfPageCount: engine is PdfBookReaderEngine
+                                        ? engine.pageCount
+                                        : null,
                                   ),
                                 ),
                               ),
@@ -1012,29 +1000,24 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     required bool paginated,
     required bool visible,
     required TextStyle style,
+    required ReaderPageNumberAlignment alignment,
+    required int? pdfPageCount,
   }) {
     if (!visible) return const SizedBox.shrink();
-    final l10n = AppLocalizations.of(context)!;
-    Widget label(String text, String semanticLabel) => Text(
-      text,
-      key: const ValueKey('reader-page-number'),
-      style: style,
-      semanticsLabel: semanticLabel,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-    );
+    Widget label(int current, int total, {bool approximate = false}) =>
+        ReaderPageFolio(
+          current: current,
+          total: total,
+          alignment: alignment,
+          style: style,
+          approximate: approximate,
+        );
     if (paginated) {
       return ValueListenableBuilder(
         valueListenable: _paginatedFolio,
-        builder: (_, folio, _) {
-          if (folio == null) return const SizedBox.shrink();
-          final page = folio.number;
-          if (folio.chapterRelative) {
-            final text = l10n.readerChapterPageNumber(page);
-            return label(text, text);
-          }
-          return label('$page', l10n.readerPageNumber(page));
-        },
+        builder: (_, folio, _) => folio == null
+            ? const SizedBox.shrink()
+            : label(folio.current, folio.total),
       );
     }
     return ValueListenableBuilder(
@@ -1042,20 +1025,21 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       builder: (_, progress, _) {
         final locator = progress.location?.locator;
         if (locator == null) return const SizedBox.shrink();
-        if (widget.book.format == 'pdf') {
+        if (pdfPageCount != null) {
           final page = PdfReaderLocation.tryParse(locator)?.pageNumber;
-          return page == null
+          return page == null || page > pdfPageCount
               ? const SizedBox.shrink()
-              : label('$page', l10n.readerPageNumber(page));
+              : label(page, pdfPageCount);
         }
-        final page = bookPageProgress(
+        final pages = bookPageProgress(
           book: widget.book,
           percentage: progress.fraction * 100,
           location: locator,
-        )?.current;
-        return page == null
+        );
+        final page = pages?.current;
+        return pages == null || page == null
             ? const SizedBox.shrink()
-            : label('≈$page', l10n.readerEstimatedPageNumber(page));
+            : label(page, pages.total, approximate: pages.approximate);
       },
     );
   }

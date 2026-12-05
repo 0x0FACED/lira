@@ -99,6 +99,21 @@ void main() {
     },
   );
 
+  test('page number defaults and all positions round-trip', () {
+    final legacy = ReaderSettings.fromJson({'fontSize': 22.0});
+    expect(legacy.showPageNumber, isTrue);
+    expect(legacy.pageNumberAlignment, ReaderPageNumberAlignment.center);
+    for (final alignment in ReaderPageNumberAlignment.values) {
+      for (final show in [false, true]) {
+        final custom = legacy.copyWith(
+          showPageNumber: show,
+          pageNumberAlignment: alignment,
+        );
+        expect(ReaderSettings.fromJson(custom.toJson()), custom);
+      }
+    }
+  });
+
   for (final locale in [const Locale('en'), const Locale('ru')]) {
     testWidgets(
       'page height is adjustable and persisted on a narrow phone in $locale',
@@ -149,6 +164,95 @@ void main() {
         await tester.pumpAndSettle();
         expect(_slider(tester, label).value, 0.65);
         expect(tester.takeException(), isNull);
+      },
+    );
+    testWidgets(
+      'page number controls are compact, conditional and persisted in $locale',
+      (tester) async {
+        final russian = locale.languageCode == 'ru';
+        final showLabel = russian
+            ? 'Показывать номер страницы'
+            : 'Show page number';
+        final positionLabel = russian
+            ? 'Положение номера страницы'
+            : 'Page number position';
+        final labels = russian
+            ? [
+                'Номер страницы слева',
+                'Номер страницы по центру',
+                'Номер страницы справа',
+              ]
+            : [
+                'Page number on the left',
+                'Page number in the center',
+                'Page number on the right',
+              ];
+        final container = await _openSettings(
+          tester,
+          locale: locale,
+          settings: const ReaderSettings(
+            showPageNumber: false,
+            pageNumberAlignment: ReaderPageNumberAlignment.right,
+            fontSize: 22,
+          ),
+          size: const Size(320, 640),
+          panelSize: const Size(320, 440),
+          textScale: 2,
+        );
+        await _selectCategory(tester, russian ? 'Макет' : 'Layout');
+        final toggle = find.widgetWithText(SwitchListTile, showLabel);
+        final selector = find.byType(
+          SegmentedButton<ReaderPageNumberAlignment>,
+        );
+        expect(selector, findsNothing);
+        expect(find.text(positionLabel), findsNothing);
+        await tester.ensureVisible(toggle);
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        expect(selector, findsOneWidget);
+        expect(find.text(positionLabel), findsOneWidget);
+        expect(
+          tester
+              .widget<SegmentedButton<ReaderPageNumberAlignment>>(selector)
+              .selected,
+          {ReaderPageNumberAlignment.right},
+        );
+        for (var index = 0; index < labels.length; index++) {
+          final option = find.byTooltip(labels[index]);
+          await tester.ensureVisible(option);
+          await tester.tap(option);
+          await tester.pumpAndSettle();
+          expect(
+            tester
+                .widget<SegmentedButton<ReaderPageNumberAlignment>>(selector)
+                .selected,
+            {ReaderPageNumberAlignment.values[index]},
+          );
+        }
+        final panelRect = tester.getRect(find.byType(SettingsPanel));
+        final selectorRect = tester.getRect(selector);
+        expect(selectorRect.left, greaterThanOrEqualTo(panelRect.left));
+        expect(selectorRect.right, lessThanOrEqualTo(panelRect.right));
+        await container.read(readerSettingsProvider.notifier).flush();
+        final prefs = await SharedPreferences.getInstance();
+        final saved = ReaderSettings.fromJson(
+          jsonDecode(prefs.getString('reader_settings')!),
+        );
+        expect(saved.showPageNumber, isTrue);
+        expect(saved.pageNumberAlignment, ReaderPageNumberAlignment.right);
+        await tester.ensureVisible(toggle);
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        expect(selector, findsNothing);
+        expect(find.text(positionLabel), findsNothing);
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<SegmentedButton<ReaderPageNumberAlignment>>(selector)
+              .selected,
+          {ReaderPageNumberAlignment.right},
+        );
       },
     );
   }

@@ -182,6 +182,14 @@ class XhtmlParser {
     this.lineHeight = 1.5,
   });
 
+  /// Resources for extracting text and anchors, not for rendering images.
+  ///
+  /// Strip raster pixels before sending a chapter collection to a worker;
+  /// image positions and SVG dependency validation are unchanged.
+  static Map<String, Uint8List> textIndexImages(
+    Map<String, Uint8List> images,
+  ) => EpubImageResolver.forTextIndex(images);
+
   List<ContentElement> parse() {
     _charOffset = 0;
     anchors.clear();

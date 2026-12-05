@@ -44,6 +44,20 @@ class EpubImageResolver {
        _stylesheets = stylesheets,
        _baseStyle = baseStyle;
 
+  /// Offsets depend on whether an image resolves, not on its raster pixels.
+  /// Keep SVGs intact so their links and validation still use the same path.
+  static Map<String, Uint8List> forTextIndex(Map<String, Uint8List> images) {
+    if (images.isEmpty) return images;
+    final raster = Uint8List(0);
+    return {
+      for (final entry in images.entries)
+        entry.key: _isSvg(entry.key, entry.value) ? entry.value : raster,
+    };
+  }
+
+  static bool _isSvg(String path, Uint8List bytes) =>
+      path.toLowerCase().endsWith('.svg') || _startsWithXml(bytes);
+
   /// Missing top-level resources return null. Corrupt SVGs and cycles throw
   /// [FormatException], including failures in visible embedded dependencies.
   EpubImage? resolve(String src, {required String documentPath}) {
@@ -91,12 +105,14 @@ class EpubImageResolver {
     late Uint8List bytes;
     late String resourcePath;
     late String key;
-    var declaredSvg = false;
+    final bool isSvg;
     if (src.toLowerCase().startsWith('data:')) {
       final data = UriData.parse(src);
       final contents = data.contentAsBytes();
       bytes = contents;
-      declaredSvg = data.mimeType.toLowerCase() == 'image/svg+xml';
+      isSvg =
+          data.mimeType.toLowerCase() == 'image/svg+xml' ||
+          _startsWithXml(bytes);
       // Data SVGs have no archive path; local references retain their container.
       resourcePath = documentPath;
       key = '$documentPath\n$src';
@@ -109,9 +125,9 @@ class EpubImageResolver {
       bytes = contents;
       resourcePath = path;
       key = path;
-      declaredSvg = path.toLowerCase().endsWith('.svg');
+      isSvg = _isSvg(path, bytes);
     }
-    if (!declaredSvg && !_startsWithXml(bytes)) {
+    if (!isSvg) {
       return EpubImage(bytes: bytes, isSvg: false);
     }
     if (!resolving.add(key)) {

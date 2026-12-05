@@ -968,23 +968,47 @@ abstract class AppLocalizations {
   /// **'Two-page spread'**
   String get readerTwoPageSpread;
 
-  /// No description provided for @readerPageNumber.
+  /// No description provided for @readerShowPageNumber.
   ///
   /// In en, this message translates to:
-  /// **'Page {page}'**
-  String readerPageNumber(int page);
+  /// **'Show page number'**
+  String get readerShowPageNumber;
 
-  /// No description provided for @readerChapterPageNumber.
+  /// No description provided for @readerPageNumberAlignment.
   ///
   /// In en, this message translates to:
-  /// **'Page {page} in chapter'**
-  String readerChapterPageNumber(int page);
+  /// **'Page number position'**
+  String get readerPageNumberAlignment;
 
-  /// No description provided for @readerEstimatedPageNumber.
+  /// No description provided for @readerPageNumberAlignLeft.
   ///
   /// In en, this message translates to:
-  /// **'Page ≈{page}'**
-  String readerEstimatedPageNumber(int page);
+  /// **'Page number on the left'**
+  String get readerPageNumberAlignLeft;
+
+  /// No description provided for @readerPageNumberAlignCenter.
+  ///
+  /// In en, this message translates to:
+  /// **'Page number in the center'**
+  String get readerPageNumberAlignCenter;
+
+  /// No description provided for @readerPageNumberAlignRight.
+  ///
+  /// In en, this message translates to:
+  /// **'Page number on the right'**
+  String get readerPageNumberAlignRight;
+
+  /// No description provided for @readerPageNumberOf.
+  ///
+  /// In en, this message translates to:
+  /// **'Page {page} of {total}'**
+  String readerPageNumberOf(int page, int total);
+
+  /// No description provided for @readerEstimatedPageNumberOf.
+  ///
+  /// In en, this message translates to:
+  /// **'Approximate page {page} of {total}'**
+  String readerEstimatedPageNumberOf(int page, int total);
 
   /// No description provided for @highlightSaved.
   ///

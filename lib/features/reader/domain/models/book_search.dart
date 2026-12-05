@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'book_location.dart';
 
 /// A search is literal, case-insensitive, and treats runs of whitespace alike.
@@ -20,9 +22,20 @@ class BookSearchRequest {
   final String query;
   final RegExp? _pattern;
   bool _cancelled = false;
+  Completer<void>? _cancellation;
 
   bool get isCancelled => _cancelled;
-  void cancel() => _cancelled = true;
+
+  /// Notifies an asynchronous engine waiting for work shared by other queries.
+  Future<void> get whenCancelled => _cancelled
+      ? Future<void>.value()
+      : (_cancellation ??= Completer<void>()).future;
+
+  void cancel() {
+    if (_cancelled) return;
+    _cancelled = true;
+    _cancellation?.complete();
+  }
 
   Iterable<BookTextMatch> matches(String text) sync* {
     final pattern = _pattern;

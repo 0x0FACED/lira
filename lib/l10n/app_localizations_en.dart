@@ -475,18 +475,28 @@ class AppLocalizationsEn extends AppLocalizations {
   String get readerTwoPageSpread => 'Two-page spread';
 
   @override
-  String readerPageNumber(int page) {
-    return 'Page $page';
+  String get readerShowPageNumber => 'Show page number';
+
+  @override
+  String get readerPageNumberAlignment => 'Page number position';
+
+  @override
+  String get readerPageNumberAlignLeft => 'Page number on the left';
+
+  @override
+  String get readerPageNumberAlignCenter => 'Page number in the center';
+
+  @override
+  String get readerPageNumberAlignRight => 'Page number on the right';
+
+  @override
+  String readerPageNumberOf(int page, int total) {
+    return 'Page $page of $total';
   }
 
   @override
-  String readerChapterPageNumber(int page) {
-    return 'Page $page in chapter';
-  }
-
-  @override
-  String readerEstimatedPageNumber(int page) {
-    return 'Page ≈$page';
+  String readerEstimatedPageNumberOf(int page, int total) {
+    return 'Approximate page $page of $total';
   }
 
   @override

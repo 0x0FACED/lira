@@ -304,6 +304,55 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
               (current) => current.copyWith(pageHeightFraction: value),
             ),
           ),
+        SwitchListTile.adaptive(
+          contentPadding: EdgeInsets.zero,
+          title: Text(l10n.readerShowPageNumber),
+          value: settings.showPageNumber,
+          onChanged: (value) => _updateSettings(
+            (current) => current.copyWith(showPageNumber: value),
+          ),
+        ),
+        if (settings.showPageNumber) ...[
+          Text(
+            l10n.readerPageNumberAlignment,
+            style: Theme.of(context).textTheme.labelLarge,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: SegmentedButton<ReaderPageNumberAlignment>(
+              showSelectedIcon: false,
+              style: SegmentedButton.styleFrom(
+                minimumSize: const Size(
+                  AppLayout.minTouchTarget,
+                  AppLayout.minTouchTarget,
+                ),
+              ),
+              segments: [
+                ButtonSegment(
+                  value: ReaderPageNumberAlignment.left,
+                  icon: const Icon(Icons.format_align_left, size: 18),
+                  tooltip: l10n.readerPageNumberAlignLeft,
+                ),
+                ButtonSegment(
+                  value: ReaderPageNumberAlignment.center,
+                  icon: const Icon(Icons.format_align_center, size: 18),
+                  tooltip: l10n.readerPageNumberAlignCenter,
+                ),
+                ButtonSegment(
+                  value: ReaderPageNumberAlignment.right,
+                  icon: const Icon(Icons.format_align_right, size: 18),
+                  tooltip: l10n.readerPageNumberAlignRight,
+                ),
+              ],
+              selected: {settings.pageNumberAlignment},
+              onSelectionChanged: (values) => _updateSettings(
+                (current) =>
+                    current.copyWith(pageNumberAlignment: values.single),
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: AppSpacing.compact),
         DropdownButtonFormField<ReaderTextAlign>(
           key: ValueKey(settings.textAlign),

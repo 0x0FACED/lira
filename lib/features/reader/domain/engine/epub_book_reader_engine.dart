@@ -1,12 +1,17 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:epub_engine/epub_engine.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import 'book_reader_engine.dart';
 import '../models/book_location.dart';
 import '../models/book_search.dart';
+
+part 'epub_search_index.dart';
 
 class EpubBookReaderEngine implements BookReaderEngine {
   EpubBookReaderEngine({
@@ -17,14 +22,13 @@ class EpubBookReaderEngine implements BookReaderEngine {
   });
 
   final ValueChanged<BookLocation>? onPositionBeforeProgress;
-  final void Function(int pageNumber, {required bool chapterRelative})?
-  onPaginatedPageChanged;
+  final ValueChanged<({int current, int total})?>? onPaginatedPageChanged;
   final double? paginatedTopPadding;
 
   ParsedEpub? _epub;
   int _loadGeneration = 0;
-  final Map<int, _EpubSearchChapter> _searchChapters = {};
-  Map<String, List<({String title, String? anchor})>>? _searchToc;
+  _EpubSearchIndex? _searchIndex;
+  _EpubIndexJob? _searchIndexJob;
   final Map<int, Map<String, int>> _chapterAnchorOffsets = {};
   final Map<int, List<_EpubTocEntry>> _tocByChapter = {};
   final Map<int, List<_EpubTocSection>> _tocSections = {};
@@ -53,8 +57,7 @@ class EpubBookReaderEngine implements BookReaderEngine {
   Future<void> _load(Future<ParsedEpub> Function() parse) async {
     final generation = ++_loadGeneration;
     _epub = null;
-    _searchChapters.clear();
-    _searchToc = null;
+    _discardSearchIndex();
     _clearTocIndex();
     final epub = await parse();
     if (generation == _loadGeneration) {
@@ -91,7 +94,9 @@ class EpubBookReaderEngine implements BookReaderEngine {
       paginatedTopPadding: paginatedTopPadding,
       theme: theme,
       highlights: highlights,
-      onPaginatedPageChanged: onPaginatedPageChanged,
+      onPaginatedPageChanged: settings.showPageNumber
+          ? onPaginatedPageChanged
+          : null,
       onPositionBeforeProgress: onPositionBeforeProgress == null
           ? null
           : (location) => onPositionBeforeProgress!(
@@ -134,15 +139,21 @@ class EpubBookReaderEngine implements BookReaderEngine {
     BookSearchResults cancelled() =>
         BookSearchResults(matches: const [], hasText: hasText);
 
-    for (var index = 0; index < epub.chapters.length; index++) {
+    if (!isCurrent()) return cancelled();
+    final chapters =
+        _searchIndex ??
+        await Future.any<_EpubSearchIndex?>([
+          _startSearchIndex(epub),
+          request.whenCancelled.then((_) => null),
+        ]);
+    if (chapters == null || !isCurrent()) return cancelled();
+
+    for (var index = 0; index < chapters.length; index++) {
       // A query may be replaced while the keyboard is still producing events.
       // Yield even when the complete chapter index is already cached.
       await Future<void>.delayed(Duration.zero);
       if (!isCurrent()) return cancelled();
-      final chapter = _searchChapters.putIfAbsent(
-        index,
-        () => _indexSearchChapter(epub, index),
-      );
+      final chapter = chapters[index];
       hasText = hasText || chapter.hasText;
       var batchSize = 0;
       for (final excerpt in request.matches(chapter.text)) {
@@ -175,77 +186,31 @@ class EpubBookReaderEngine implements BookReaderEngine {
     return BookSearchResults(matches: matches, hasText: hasText);
   }
 
-  _EpubSearchChapter _indexSearchChapter(ParsedEpub epub, int index) {
-    final chapter = epub.chapters[index];
-    final parser = XhtmlParser(
-      html: chapter.htmlContent,
-      images: epub.images,
-      documentPath: chapter.fileName,
-      stylesheets: epub.stylesheets,
-      baseStyle: const TextStyle(fontSize: 16),
+  Future<_EpubSearchIndex?> _startSearchIndex(ParsedEpub epub) {
+    final pending = _searchIndexJob;
+    if (pending != null) return pending.result;
+    final job = _EpubIndexJob();
+    _searchIndexJob = job;
+    unawaited(
+      job.result.then<void>(
+        (index) {
+          if (!identical(_searchIndexJob, job)) return;
+          _searchIndexJob = null;
+          _searchIndex = index;
+        },
+        onError: (Object _, StackTrace _) {
+          if (identical(_searchIndexJob, job)) _searchIndexJob = null;
+        },
+      ),
     );
-    final elements = parser.parse();
-    _chapterAnchorOffsets[index] = parser.anchors;
-    final text = StringBuffer();
-    final runs = <_EpubSearchRun>[];
-    var hasText = false;
-    for (final leaf in contentLeaves(elements)) {
-      if (leaf is! TextBlock) continue;
-      final value = leaf.span.toPlainText(includeSemanticsLabels: false);
-      if (value.isEmpty) continue;
-      // Blocks have no separator in native coordinates. Keep the searchable
-      // boundary in a separate text space, then map the result back to its run.
-      if (runs.isNotEmpty) text.write('\n');
-      runs.add(
-        _EpubSearchRun(
-          textStart: text.length,
-          textEnd: text.length + value.length,
-          chapterStart: leaf.charStart,
-        ),
-      );
-      text.write(value);
-      hasText = hasText || value.trim().isNotEmpty;
-    }
-
-    final toc = _searchToc ??= _indexSearchToc(epub.toc);
-    final titles = <int, String>{};
-    if (chapter.title.trim().isNotEmpty) titles[0] = chapter.title;
-    for (final item in toc[chapter.fileName] ?? const []) {
-      final offset = item.anchor == null ? 0 : parser.anchors[item.anchor];
-      if (offset != null) titles[offset] = item.title;
-    }
-    final sections = titles.entries.toList()
-      ..sort((a, b) => a.key.compareTo(b.key));
-    return _EpubSearchChapter(
-      text: text.toString(),
-      runs: runs,
-      hasText: hasText,
-      sections: sections,
-    );
+    job.start(epub);
+    return job.result;
   }
 
-  Map<String, List<({String title, String? anchor})>> _indexSearchToc(
-    List<TOCItem> items,
-  ) {
-    final result = <String, List<({String title, String? anchor})>>{};
-    void visit(List<TOCItem> items) {
-      for (final item in items) {
-        final uri = Uri.tryParse(item.fileName);
-        if (uri != null &&
-            !uri.hasScheme &&
-            !uri.hasAuthority &&
-            item.title.trim().isNotEmpty) {
-          (result[uri.pathSegments.join('/')] ??= []).add((
-            title: item.title,
-            anchor: uri.hasFragment ? Uri.decodeComponent(uri.fragment) : null,
-          ));
-        }
-        visit(item.subItems);
-      }
-    }
-
-    visit(items);
-    return result;
+  void _discardSearchIndex() {
+    _searchIndexJob?.cancel();
+    _searchIndexJob = null;
+    _searchIndex = null;
   }
 
   @override
@@ -366,6 +331,8 @@ class EpubBookReaderEngine implements BookReaderEngine {
   }
 
   Map<String, int> _anchorsFor(ParsedEpub epub, int index) {
+    final indexed = _searchIndex?[index].anchors;
+    if (indexed != null) return indexed;
     final cached = _chapterAnchorOffsets[index];
     if (cached != null) return cached;
     final state = _readerKey.currentState;
@@ -418,8 +385,7 @@ class EpubBookReaderEngine implements BookReaderEngine {
   void dispose() {
     ++_loadGeneration;
     _epub = null;
-    _searchChapters.clear();
-    _searchToc = null;
+    _discardSearchIndex();
     _clearTocIndex();
   }
 }
@@ -438,59 +404,4 @@ class _EpubTocSection {
 
   final _EpubTocEntry entry;
   final int offset;
-}
-
-class _EpubSearchRun {
-  const _EpubSearchRun({
-    required this.textStart,
-    required this.textEnd,
-    required this.chapterStart,
-  });
-
-  final int textStart;
-  final int textEnd;
-  final int chapterStart;
-}
-
-class _EpubSearchChapter {
-  const _EpubSearchChapter({
-    required this.text,
-    required this.runs,
-    required this.hasText,
-    required this.sections,
-  });
-
-  final String text;
-  final List<_EpubSearchRun> runs;
-  final bool hasText;
-  final List<MapEntry<int, String>> sections;
-
-  int chapterOffset(int textOffset) {
-    var low = 0;
-    var high = runs.length;
-    while (low < high) {
-      final middle = (low + high) ~/ 2;
-      if (runs[middle].textEnd <= textOffset) {
-        low = middle + 1;
-      } else {
-        high = middle;
-      }
-    }
-    final run = runs[low];
-    return run.chapterStart + textOffset - run.textStart;
-  }
-
-  String? titleAt(int offset) {
-    var low = 0;
-    var high = sections.length;
-    while (low < high) {
-      final middle = (low + high) ~/ 2;
-      if (sections[middle].key <= offset) {
-        low = middle + 1;
-      } else {
-        high = middle;
-      }
-    }
-    return low == 0 ? null : sections[low - 1].value;
-  }
 }

@@ -30,6 +30,7 @@ Uint8List _epub({
         '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'
         '<item id="css" href="styles.css" media-type="text/css"/>'
         '<item id="image" href="pixel.svg" media-type="image/svg+xml"/>'
+        '<item id="raster" href="pixel.png" media-type="image/png"/>'
         '</manifest><spine>'
         '${(spine ?? List.generate(chapters.length, (index) => index)).map((index) => '<itemref idref="chapter-$index"/>').join()}'
         '</spine></package>',
@@ -54,6 +55,11 @@ Uint8List _epub({
     final bytes = utf8.encode(entry.value);
     archive.addFile(ArchiveFile(entry.key, bytes.length, bytes));
   }
+  final png = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ'
+    'AAAAC0lEQVR4nGP4DwQACfsD/fteaysAAAAASUVORK5CYII=',
+  );
+  archive.addFile(ArchiveFile('OEBPS/pixel.png', png.length, png));
   return Uint8List.fromList(ZipEncoder().encode(archive)!);
 }
 
@@ -189,6 +195,7 @@ void main() {
           chapters: [
             '<p>&#x1F600; &amp; Начало</p><hr/>'
                 '<img src="../pixel.svg" alt="picture-only-alt"/>'
+                '<img src="../pixel.png" alt="picture-only-alt"/>'
                 '<table><tr><td>Ячейка &amp; A😀</td><td>'
                 '<table><tr><td><b>ГЛУБ</b>ИНА</td></tr></table>'
                 '</td></tr></table>'
@@ -197,7 +204,7 @@ void main() {
         ),
       );
 
-      final deepStart = '😀 & Начало'.length + 2 + 'Ячейка & A😀'.length;
+      final deepStart = '😀 & Начало'.length + 3 + 'Ячейка & A😀'.length;
       final deep = await engine.search(BookSearchRequest('глубина'));
       _expectRange(
         deep.matches.single,
@@ -311,6 +318,32 @@ void main() {
     }
   });
 
+  test('a broken SVG reports its search error on first try and retry', () async {
+    final engine = EpubBookReaderEngine();
+    addTearDown(engine.dispose);
+    await engine.loadBook(
+      _epub(
+        chapters: [
+          '<p>needle</p><svg xmlns="http://www.w3.org/2000/svg">'
+              '<image href="../missing.png" width="1" height="1"/></svg>',
+        ],
+      ),
+    );
+
+    for (var attempt = 0; attempt < 2; attempt++) {
+      await expectLater(
+        engine.search(BookSearchRequest('needle')),
+        throwsA(
+          isA<FormatException>().having(
+            (error) => error.message,
+            'message',
+            contains('Unresolved SVG image'),
+          ),
+        ),
+      );
+    }
+  });
+
   test('cancellation interrupts a cached chapter with many matches', () async {
     final engine = EpubBookReaderEngine();
     addTearDown(engine.dispose);
@@ -326,6 +359,111 @@ void main() {
     expect(replacement.matches, hasLength(1));
     final alreadyCancelled = BookSearchRequest('echo')..cancel();
     expect((await engine.search(alreadyCancelled)).matches, isEmpty);
+  });
+
+  test('cold cancellation preserves other search results', () async {
+    final engine = EpubBookReaderEngine();
+    addTearDown(engine.dispose);
+    await engine.loadBook(
+      _epub(
+        chapters: [
+          '<p>old token</p>',
+          '<p>😀 &amp; ПрИ<b>вЕт</b>\n\t&#160; <em>LA</em>tin</p>',
+        ],
+      ),
+    );
+
+    final request = BookSearchRequest('old');
+    final cancelled = engine.search(request);
+    final replacement = engine.search(BookSearchRequest('привет latin'));
+    request.cancel();
+    final concurrent = engine.search(BookSearchRequest('old'));
+
+    expect((await cancelled).matches, isEmpty);
+    final result = await replacement;
+    expect(result.hasText, isTrue);
+    expect(result.matches, hasLength(1));
+    final match = result.matches.single;
+    expect(match.sectionIndex, 1);
+    expect(match.sectionTitle, 'Section 1');
+    expect(match.excerpt.before, '😀 & ');
+    expect(match.excerpt.text, 'ПрИвЕт LAtin');
+    _expectRange(match, '😀 & '.length, '😀 & ПрИвЕт\n\t\u00a0 LAtin'.length);
+    final other = await concurrent;
+    expect(other.matches, hasLength(1));
+    expect(other.matches.single.excerpt.text, 'old');
+    expect(other.matches.single.sectionIndex, 0);
+
+    final repeated = await engine.search(BookSearchRequest('привет latin'));
+    expect(repeated.matches, hasLength(1));
+    expect(repeated.matches.single.location.locator, match.location.locator);
+    expect(repeated.matches.single.sectionTitle, match.sectionTitle);
+    expect(repeated.matches.single.excerpt.text, match.excerpt.text);
+  });
+
+  test('book replacement invalidates a cold search', () async {
+    final engine = EpubBookReaderEngine();
+    addTearDown(engine.dispose);
+    await engine.loadBook(
+      _epub(chapters: List.filled(8, '<p>needle from the old book</p>')),
+    );
+    final replacementBook = _epub(
+      chapters: ['<p>😀 new needle</p>'],
+      navigation:
+          '<li><a href="Text/chapter-0.xhtml">Replacement section</a></li>',
+    );
+
+    final pending = engine.search(BookSearchRequest('needle'));
+    final loading = engine.loadBook(replacementBook);
+
+    expect((await pending).matches, isEmpty);
+    await loading;
+    final result = await engine.search(BookSearchRequest('needle'));
+    expect(result.hasText, isTrue);
+    expect(result.matches, hasLength(1));
+    final match = result.matches.single;
+    expect(match.sectionIndex, 0);
+    expect(match.sectionTitle, 'Replacement section');
+    expect(match.excerpt.before, '😀 new ');
+    expect(match.excerpt.text, 'needle');
+    _expectRange(match, '😀 new '.length, '😀 new needle'.length);
+    expect(
+      (await engine.search(BookSearchRequest('old book'))).matches,
+      isEmpty,
+    );
+    final repeated = await engine.search(BookSearchRequest('needle'));
+    expect(repeated.matches, hasLength(1));
+    expect(repeated.matches.single.location.locator, match.location.locator);
+    expect(repeated.matches.single.sectionTitle, 'Replacement section');
+  });
+
+  test('dispose completes every cold search waiter', () async {
+    final engine = EpubBookReaderEngine();
+    addTearDown(engine.dispose);
+    await engine.loadBook(_epub(chapters: List.filled(8, '<p>old needle</p>')));
+
+    final first = engine.search(BookSearchRequest('needle'));
+    final second = engine.search(BookSearchRequest('old'));
+    engine.dispose();
+
+    expect((await first).matches, isEmpty);
+    expect((await second).matches, isEmpty);
+    await expectLater(
+      engine.search(BookSearchRequest('needle')),
+      throwsStateError,
+    );
+    await engine.loadBook(_epub(chapters: ['<p>😀 fresh needle</p>']));
+    final result = await engine.search(BookSearchRequest('needle'));
+    expect(result.hasText, isTrue);
+    expect(result.matches, hasLength(1));
+    expect(result.matches.single.sectionTitle, 'Section 0');
+    expect(result.matches.single.excerpt.before, '😀 fresh ');
+    _expectRange(
+      result.matches.single,
+      '😀 fresh '.length,
+      '😀 fresh needle'.length,
+    );
+    expect((await engine.search(BookSearchRequest('old'))).matches, isEmpty);
   });
 
   test(

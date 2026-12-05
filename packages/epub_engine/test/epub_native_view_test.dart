@@ -46,6 +46,18 @@ class _ObservedChapter extends EpubChapter {
   }
 }
 
+class _ObservedImageCompleter extends OneFrameImageStreamCompleter {
+  int addedListeners = 0;
+
+  _ObservedImageCompleter(super.image);
+
+  @override
+  void addListener(ImageStreamListener listener) {
+    addedListeners++;
+    super.addListener(listener);
+  }
+}
+
 ParsedEpub _paginationBook() => ParsedEpub(
   title: 'Incremental pagination',
   author: 'Lira',
@@ -4045,30 +4057,17 @@ void main() {
   );
 
   testWidgets(
-    'page reports are post-layout and do not paginate earlier chapters',
+    'exact page reports cover every chapter and match actual page turns',
     (tester) async {
-      var precedingReads = 0;
-      final book = ParsedEpub(
-        title: 'Lazy page labels',
-        author: 'Lira',
-        chapters: [
-          _ObservedChapter(
-            title: 'Unvisited',
-            fileName: 'before.xhtml',
-            htmlContent: '<p>${'Unvisited preceding chapter. ' * 500}</p>',
-            onRead: () => precedingReads++,
-          ),
-          EpubChapter(
-            title: 'Current',
-            fileName: 'current.xhtml',
-            htmlContent: '<p>${'Current chapter text. ' * 300}</p>',
-          ),
-        ],
-        toc: const [],
-        images: const {},
-      );
-      final reports = <(int, bool)>[];
+      final book = _book();
+      final key = GlobalKey<EpubNativeViewState>();
+      final reports = <({int current, int total})?>[];
+      final visitedChapters = <int>{};
       late StateSetter rebuild;
+      void report(({int current, int total})? value) {
+        rebuild(() => reports.add(value));
+      }
+
       await tester.pumpWidget(
         StatefulBuilder(
           builder: (context, setState) {
@@ -4077,6 +4076,7 @@ void main() {
               MediaQuery(
                 data: const MediaQueryData(disableAnimations: true),
                 child: EpubNativeView(
+                  key: key,
                   epub: book,
                   initialLocation: EpubLocation.fromPosition(
                     chapterIndex: 1,
@@ -4087,8 +4087,9 @@ void main() {
                     enableDualPageSpread: false,
                   ),
                   theme: ThemeData.light(),
-                  onPaginatedPageChanged: (number, {required chapterRelative}) {
-                    rebuild(() => reports.add((number, chapterRelative)));
+                  onPaginatedPageChanged: report,
+                  onPositionBeforeProgress: (location) {
+                    visitedChapters.add(location.chapterIndex);
                   },
                 ),
               ),
@@ -4097,13 +4098,397 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(reports, [(1, true)]);
-      expect(precedingReads, 0);
+      expect(reports.first, isNull);
+      expect(reports.last!.current, greaterThan(1));
+      expect(key.currentState!.parsedChapterAnchors(0), isNull);
+      final total = reports.last!.total;
+      expect(total, greaterThan(book.chapters.length));
+      key.currentState!.goToLocation(
+        EpubLocation.fromPosition(chapterIndex: 0, hasExactCharOffset: true),
+      );
+      await tester.pumpAndSettle();
+      expect(reports.last, (current: 1, total: total));
+      for (var current = 2; current <= total; current++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pumpAndSettle();
+        expect(reports.last, (current: current, total: total));
+      }
+      expect(visitedChapters, {0, 1, 2});
+      final reportCount = reports.length;
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.pumpAndSettle();
-      expect(reports, [(1, true), (2, true)]);
-      expect(precedingReads, 0);
+      expect(reports.length, reportCount);
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('hidden page numbers stay lazy and reflow discards old totals', (
+    tester,
+  ) async {
+    var precedingReads = 0;
+    final book = ParsedEpub(
+      title: 'Lazy exact page labels',
+      author: 'Lira',
+      chapters: [
+        _ObservedChapter(
+          title: 'Unvisited',
+          fileName: 'before.xhtml',
+          htmlContent: '<p>${'Unvisited preceding chapter. ' * 500}</p>',
+          onRead: () => precedingReads++,
+        ),
+        EpubChapter(
+          title: 'Current',
+          fileName: 'current.xhtml',
+          htmlContent: '<p>${'Current chapter text. ' * 300}</p>',
+        ),
+      ],
+      toc: const [],
+      images: const {},
+    );
+    final reports = <({int current, int total})?>[];
+    var enabled = false;
+    var size = const Size(600, 400);
+    late StateSetter rebuild;
+    void report(({int current, int total})? value) {
+      rebuild(() => reports.add(value));
+    }
+
+    await tester.pumpWidget(
+      StatefulBuilder(
+        builder: (context, setState) {
+          rebuild = setState;
+          return _frame(
+            MediaQuery(
+              data: const MediaQueryData(disableAnimations: true),
+              child: EpubNativeView(
+                epub: book,
+                initialLocation: EpubLocation.fromPosition(
+                  chapterIndex: 1,
+                  hasExactCharOffset: true,
+                ),
+                settings: const ReaderSettings(
+                  readingMode: ReadingMode.horizontal,
+                  enableDualPageSpread: false,
+                ),
+                theme: ThemeData.light(),
+                onPaginatedPageChanged: enabled ? report : null,
+              ),
+            ),
+            size: size,
+          );
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(precedingReads, 0);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(precedingReads, 0);
+    rebuild(() => enabled = true);
+    await tester.pump();
+    expect(reports, [null]);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    await tester.pumpAndSettle();
+    expect(reports.last!.current, greaterThan(2));
+    expect(precedingReads, 1);
+    final previousTotal = reports.last!.total;
+    rebuild(() => enabled = false);
+    await tester.pump();
+    reports.clear();
+    rebuild(() => size = const Size(420, 300));
+    await tester.pumpAndSettle();
+    expect(reports, isEmpty);
+    expect(precedingReads, 1);
+    rebuild(() => enabled = true);
+    await tester.pump();
+    expect(reports, [null]);
+    await tester.pumpAndSettle();
+    expect(reports.last!.total, greaterThan(previousTotal));
+    expect(precedingReads, 2);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'resize and typography invalidate totals while the passage stays rendered',
+    (tester) async {
+      final book = _book();
+      final reports = <({int current, int total})?>[];
+      var size = const Size(600, 400);
+      var fontSize = 18.0;
+      late StateSetter rebuild;
+      void report(({int current, int total})? value) {
+        reports.add(value);
+      }
+
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setState) {
+            rebuild = setState;
+            return _frame(
+              EpubNativeView(
+                epub: book,
+                settings: ReaderSettings(
+                  readingMode: ReadingMode.horizontal,
+                  enableDualPageSpread: false,
+                  fontSize: fontSize,
+                ),
+                theme: ThemeData.light(),
+                onPaginatedPageChanged: report,
+              ),
+              size: size,
+            );
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      final wideTotal = reports.last!.total;
+      reports.clear();
+      rebuild(() => size = const Size(420, 300));
+      await tester.pump();
+      expect(reports.first, isNull);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(RichText), findsWidgets);
+      await tester.pumpAndSettle();
+      final narrowTotal = reports.last!.total;
+      expect(narrowTotal, greaterThan(wideTotal));
+      reports.clear();
+      rebuild(() => fontSize = 26);
+      await tester.pump();
+      expect(reports.first, isNull);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      await tester.pumpAndSettle();
+      expect(reports.last!.total, greaterThan(narrowTotal));
+      expect(reports.last!.current, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('a spread reports its first visible page, not its spread index', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1100, 650));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final reports = <({int current, int total})?>[];
+    final book = _book();
+    var dualPage = true;
+    late StateSetter rebuild;
+    await tester.pumpWidget(
+      StatefulBuilder(
+        builder: (context, setState) {
+          rebuild = setState;
+          return _frame(
+            MediaQuery(
+              data: const MediaQueryData(
+                size: Size(1100, 650),
+                disableAnimations: true,
+              ),
+              child: EpubNativeView(
+                epub: book,
+                settings: ReaderSettings(
+                  readingMode: ReadingMode.horizontal,
+                  enableDualPageSpread: dualPage,
+                ),
+                theme: ThemeData.light(),
+                onPaginatedPageChanged: reports.add,
+              ),
+            ),
+            size: const Size(1000, 400),
+          );
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    final total = reports.last!.total;
+    expect(reports.last!.current, 1);
+    for (var current = 3; current <= total; current += 2) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(reports.last, (current: current, total: total));
+    }
+    rebuild(() => dualPage = false);
+    await tester.pump();
+    expect(reports.last, isNull);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    await tester.pumpAndSettle();
+    expect(reports.last!.total, lessThan(total));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'navigation and weighted progress do not wait for a pending page count',
+    (tester) async {
+      final book = _paginationBook();
+      final reports = <({int current, int total})?>[];
+      var enabled = true;
+      EpubLocation? latest;
+      double? percentage;
+      late StateSetter rebuild;
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setState) {
+            rebuild = setState;
+            return _frame(
+              MediaQuery(
+                data: const MediaQueryData(disableAnimations: true),
+                child: EpubNativeView(
+                  epub: book,
+                  settings: const ReaderSettings(
+                    readingMode: ReadingMode.horizontal,
+                    enableDualPageSpread: false,
+                  ),
+                  theme: ThemeData.light(),
+                  onPaginatedPageChanged: enabled ? reports.add : null,
+                  onPositionBeforeProgress: (location) => latest = location,
+                  onLocationChanged: (location, value) {
+                    latest = location;
+                    percentage = value;
+                  },
+                ),
+              ),
+            );
+          },
+        ),
+      );
+      for (
+        var frame = 0;
+        frame < 60 &&
+            find.byType(CircularProgressIndicator).evaluate().isNotEmpty;
+        frame++
+      ) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(reports.last, isNull);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(latest!.charOffset, greaterThan(0));
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      rebuild(() => enabled = false);
+      await tester.pumpAndSettle();
+      expect(reports.whereType<({int current, int total})>(), isEmpty);
+      expect(percentage, isNotNull);
+      expect(percentage, greaterThan(0));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('counting header-sized images does not resolve their decoders', (
+    tester,
+  ) async {
+    final bytes = (await tester.runAsync(() => _rasterBytes(16, 1)))!;
+    final decoded = Completer<ImageInfo>();
+    final completer = _ObservedImageCompleter(decoded.future);
+    final provider = MemoryImage(bytes);
+    PaintingBinding.instance.imageCache.putIfAbsent(provider, () => completer);
+    addTearDown(() => PaintingBinding.instance.imageCache.evict(provider));
+    final initialListeners = completer.addedListeners;
+    final reports = <({int current, int total})?>[];
+    final book = ParsedEpub(
+      title: 'Header dimensions',
+      author: 'Lira',
+      chapters: [
+        EpubChapter(
+          title: 'Visible',
+          fileName: 'visible.xhtml',
+          htmlContent: '<p>${'VISIBLE FIRST CHAPTER. ' * 300}</p>',
+        ),
+        EpubChapter(
+          title: 'Images',
+          fileName: 'images.xhtml',
+          htmlContent: '<p>UNVISITED IMAGE</p><img src="wide.png"/>',
+        ),
+      ],
+      toc: const [],
+      images: {'wide.png': bytes},
+    );
+    await tester.pumpWidget(
+      _frame(
+        EpubNativeView(
+          epub: book,
+          settings: const ReaderSettings(
+            readingMode: ReadingMode.horizontal,
+            enableDualPageSpread: false,
+          ),
+          theme: ThemeData.light(),
+          onPaginatedPageChanged: reports.add,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(reports.last, isNotNull);
+    expect(completer.addedListeners, initialListeners);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('late image dimensions invalidate the exact fallback total', (
+    tester,
+  ) async {
+    final bytes = Uint8List.fromList([0, 1, 2, 3]);
+    final decoded = Completer<ImageInfo>();
+    final provider = MemoryImage(bytes);
+    PaintingBinding.instance.imageCache.putIfAbsent(
+      provider,
+      () => OneFrameImageStreamCompleter(decoded.future),
+    );
+    addTearDown(() => PaintingBinding.instance.imageCache.evict(provider));
+    final reports = <({int current, int total})?>[];
+    final key = GlobalKey<EpubNativeViewState>();
+    final book = ParsedEpub(
+      title: 'Late dimensions',
+      author: 'Lira',
+      chapters: [
+        EpubChapter(
+          title: 'Visible',
+          fileName: 'visible.xhtml',
+          htmlContent: '<p>${'VISIBLE FIRST CHAPTER. ' * 300}</p>',
+        ),
+        EpubChapter(
+          title: 'Images',
+          fileName: 'images.xhtml',
+          htmlContent: [
+            for (var image = 0; image < 10; image++)
+              '<p>IMAGE $image</p><img src="unknown.bin"/>',
+          ].join(),
+        ),
+      ],
+      toc: const [],
+      images: {'unknown.bin': bytes},
+    );
+    await tester.pumpWidget(
+      _frame(
+        EpubNativeView(
+          key: key,
+          epub: book,
+          settings: const ReaderSettings(
+            readingMode: ReadingMode.horizontal,
+            enableDualPageSpread: false,
+          ),
+          theme: ThemeData.light(),
+          onPaginatedPageChanged: reports.add,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final fallbackTotal = reports.last!.total;
+    key.currentState!.goToLocation(
+      EpubLocation.fromPosition(chapterIndex: 1, hasExactCharOffset: true),
+    );
+    await tester.pumpAndSettle();
+    reports.clear();
+    final image = await tester.runAsync(() async {
+      final validBytes = await _rasterBytes(16, 1);
+      final codec = await ui.instantiateImageCodec(validBytes);
+      final frame = await codec.getNextFrame();
+      codec.dispose();
+      return frame.image;
+    });
+    decoded.complete(ImageInfo(image: image!));
+    await tester.pumpAndSettle();
+    expect(reports, contains(null));
+    expect(reports.last!.total, lessThan(fallbackTotal));
+    expect(reports.last!.current, greaterThan(1));
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(_renderedText(tester), contains('IMAGE'));
+    expect(tester.takeException(), isNull);
+  });
 }
