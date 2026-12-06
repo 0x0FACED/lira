@@ -613,20 +613,18 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
 
             final chromeTheme = _readerChromeTheme(theme, settings, context);
             final toc = engine.getToc();
+            final reflowable = isReflowableBookFormat(widget.book.format);
             final paginated =
-                isReflowableBookFormat(widget.book.format) &&
-                settings.readingMode == ReadingMode.horizontal;
+                reflowable && settings.readingMode == ReadingMode.horizontal;
+            final floatingFolio = reflowable && !paginated;
             final media = MediaQuery.of(context);
             final nativeInsets = _androidBarInsets ?? EdgeInsets.zero;
-            final stableInsets = paginated
-                ? EdgeInsets.only(
-                    top: math.max(nativeInsets.top, media.viewPadding.top),
-                    bottom: math.max(
-                      nativeInsets.bottom,
-                      media.viewPadding.bottom,
-                    ),
-                  )
-                : null;
+            final stableTop = math.max(nativeInsets.top, media.viewPadding.top);
+            final stableBottom = math.max(
+              nativeInsets.bottom,
+              media.viewPadding.bottom,
+            );
+            final paper = chromeTheme.colorScheme.surface;
             final chapterStyle = chromeTheme.textTheme.bodySmall!.copyWith(
               color: chromeTheme.colorScheme.onSurfaceVariant,
             );
@@ -635,17 +633,32 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                 (paginated ||
                     engine is PdfBookReaderEngine ||
                     widget.book.pageCount > 0);
+            final fixBottomInset =
+                paginated ||
+                (reflowable && defaultTargetPlatform == TargetPlatform.android);
             final chapterExtent = ReaderPageFolio.extent(context, chapterStyle);
             final chapterTop = paginated
-                ? stableInsets!.top
+                ? stableTop
                 : media.padding.top +
                       (chromeVisible
                           ? _ReaderChromeBar.rowExtent
                           : AppSpacing.xs);
+            final folio = hasFolio
+                ? _buildFolio(
+                    paginated: paginated,
+                    visible: paginated || !chromeVisible,
+                    style: chapterStyle,
+                    alignment: settings.pageNumberAlignment,
+                    paper: floatingFolio ? paper : null,
+                    pdfPageCount: engine is PdfBookReaderEngine
+                        ? engine.pageCount
+                        : null,
+                  )
+                : null;
             return Scaffold(
               key: _scaffoldKey,
-              backgroundColor: hasFolio
-                  ? chromeTheme.colorScheme.surface
+              backgroundColor: paginated || (hasFolio && !floatingFolio)
+                  ? paper
                   : null,
               // The note dialog handles the keyboard; keep the book's pagination
               // and scroll viewport unchanged behind all annotation editors.
@@ -663,10 +676,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                         delegate: _ReaderPageLayout(
                           reserveChrome: paginated,
                           chapterTop: chapterTop,
-                          footerBottomInset: math.max(
-                            nativeInsets.bottom,
-                            media.viewPadding.bottom,
-                          ),
+                          footerBottomInset: stableBottom,
+                          floatingFolio: floatingFolio,
                         ),
                         children: [
                           LayoutId(
@@ -719,29 +730,20 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                                     child: _ReaderChapterLabel(
                                       chapter: _currentChapter,
                                       style: chapterStyle,
-                                      paper: chromeTheme.colorScheme.surface,
+                                      paper: paper,
                                     ),
                                   ),
                                 ),
                               ),
                             ),
-                          if (hasFolio)
+                          if (folio != null)
                             LayoutId(
                               id: _ReaderPageSlot.folio,
                               child: SizedBox(
                                 height: chapterExtent,
-                                child: ColoredBox(
-                                  color: chromeTheme.colorScheme.surface,
-                                  child: _buildFolio(
-                                    paginated: paginated,
-                                    visible: paginated || !chromeVisible,
-                                    style: chapterStyle,
-                                    alignment: settings.pageNumberAlignment,
-                                    pdfPageCount: engine is PdfBookReaderEngine
-                                        ? engine.pageCount
-                                        : null,
-                                  ),
-                                ),
+                                child: floatingFolio
+                                    ? folio
+                                    : ColoredBox(color: paper, child: folio),
                               ),
                             ),
                           LayoutId(
@@ -750,7 +752,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                               surfaceKey: const ValueKey('reader-top-bar'),
                               visible: chromeVisible,
                               top: true,
-                              stableInsets: stableInsets,
+                              systemInset: paginated ? stableTop : 0,
                               theme: chromeTheme,
                               child: Row(
                                 children: [
@@ -793,7 +795,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                               surfaceKey: const ValueKey('reader-bottom-bar'),
                               visible: chromeVisible,
                               top: false,
-                              stableInsets: stableInsets,
+                              systemInset: fixBottomInset ? stableBottom : 0,
                               theme: chromeTheme,
                               child: _searchActive && _search != null
                                   ? ReaderSearchNavigation(
@@ -1001,6 +1003,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     required bool visible,
     required TextStyle style,
     required ReaderPageNumberAlignment alignment,
+    required Color? paper,
     required int? pdfPageCount,
   }) {
     if (!visible) return const SizedBox.shrink();
@@ -1010,17 +1013,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
           total: total,
           alignment: alignment,
           style: style,
+          paper: paper,
           approximate: approximate,
         );
-    if (paginated) {
-      return ValueListenableBuilder(
-        valueListenable: _paginatedFolio,
-        builder: (_, folio, _) => folio == null
-            ? const SizedBox.shrink()
-            : label(folio.current, folio.total),
-      );
-    }
-    return ValueListenableBuilder(
+    Widget positionFromProgress() => ValueListenableBuilder(
       valueListenable: _progressNotifier,
       builder: (_, progress, _) {
         final locator = progress.location?.locator;
@@ -1041,6 +1037,13 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
             ? const SizedBox.shrink()
             : label(page, pages.total, approximate: pages.approximate);
       },
+    );
+    if (!paginated) return positionFromProgress();
+    return ValueListenableBuilder(
+      valueListenable: _paginatedFolio,
+      builder: (_, folio, _) => folio == null
+          ? positionFromProgress()
+          : label(folio.current, folio.total),
     );
   }
 
@@ -1838,11 +1841,13 @@ class _ReaderPageLayout extends MultiChildLayoutDelegate {
     required this.reserveChrome,
     required this.chapterTop,
     required this.footerBottomInset,
+    required this.floatingFolio,
   });
 
   final bool reserveChrome;
   final double chapterTop;
   final double footerBottomInset;
+  final bool floatingFolio;
 
   @override
   void performLayout(Size size) {
@@ -1866,8 +1871,9 @@ class _ReaderPageLayout extends MultiChildLayoutDelegate {
         _ReaderPageSlot.folio,
         fullWidth.copyWith(maxHeight: math.max(0.0, footerEdge - bookTop)),
       ).height;
-      bookBottom = footerEdge - folioHeight;
-      positionChild(_ReaderPageSlot.folio, Offset(0, bookBottom));
+      final folioTop = footerEdge - folioHeight;
+      positionChild(_ReaderPageSlot.folio, Offset(0, folioTop));
+      if (!floatingFolio) bookBottom = folioTop;
     }
     layoutChild(
       _ReaderPageSlot.book,
@@ -1897,7 +1903,8 @@ class _ReaderPageLayout extends MultiChildLayoutDelegate {
   bool shouldRelayout(_ReaderPageLayout oldDelegate) =>
       reserveChrome != oldDelegate.reserveChrome ||
       chapterTop != oldDelegate.chapterTop ||
-      footerBottomInset != oldDelegate.footerBottomInset;
+      footerBottomInset != oldDelegate.footerBottomInset ||
+      floatingFolio != oldDelegate.floatingFolio;
 }
 
 class _ReaderChromeBar extends StatelessWidget {
@@ -1906,7 +1913,7 @@ class _ReaderChromeBar extends StatelessWidget {
     required this.visible,
     required this.top,
     required this.theme,
-    this.stableInsets,
+    required this.systemInset,
     required this.child,
   });
 
@@ -1916,7 +1923,7 @@ class _ReaderChromeBar extends StatelessWidget {
   final bool visible;
   final bool top;
   final ThemeData theme;
-  final EdgeInsets? stableInsets;
+  final double systemInset;
   final Widget child;
 
   @override
@@ -1938,8 +1945,8 @@ class _ReaderChromeBar extends StatelessWidget {
                 top: top,
                 bottom: !top,
                 minimum: top
-                    ? EdgeInsets.only(top: stableInsets?.top ?? 0)
-                    : EdgeInsets.only(bottom: stableInsets?.bottom ?? 0),
+                    ? EdgeInsets.only(top: systemInset)
+                    : EdgeInsets.only(bottom: systemInset),
                 child: Center(
                   heightFactor: 1,
                   child: ConstrainedBox(

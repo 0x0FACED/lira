@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 import 'package:archive/archive.dart';
 import 'package:epub_engine/epub_engine.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/rendering.dart'
+    show RenderParagraph, RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -825,6 +827,223 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  for (final phase in [0.25, 0.65]) {
+    testWidgets(
+      'vertical Android chrome ignores changing bottom insets at animation phase $phase',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.padding = const FakeViewPadding();
+        tester.view.viewPadding = const FakeViewPadding();
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetPadding);
+        addTearDown(tester.view.resetViewPadding);
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(
+              const MethodChannel('dev.u0xfaced.lira/reader_chrome'),
+              (call) async =>
+                  call.method == 'getReaderBarInsets' ? [32.0, 24.0] : null,
+            );
+        await sharedPrefs.setString(
+          'reader_settings',
+          jsonEncode(
+            const ReaderSettings(readingMode: ReadingMode.vertical).toJson(),
+          ),
+        );
+        await _open(tester, readable.copyWith(pageCount: 240));
+        final book = find.byType(EpubNativeView);
+        await tester.drag(book, const Offset(0, -700));
+        await tester.pumpAndSettle();
+        final viewport = tester.getRect(book);
+        final screen = find.byType(ReaderScreen);
+        final screenBounds = tester.getRect(screen);
+        final readerState = tester.state(book);
+        final paragraphs = _visibleParagraphs(tester);
+        final bottom = find.byKey(const ValueKey('reader-bottom-bar'));
+        final contents = [
+          find.descendant(
+            of: bottom,
+            matching: find.byIcon(Icons.format_list_bulleted),
+          ),
+          find.descendant(
+            of: bottom,
+            matching: find.byTooltip('Reader Settings'),
+          ),
+          find.descendant(of: bottom, matching: find.textContaining('%')),
+        ];
+        final duration = AppMotion.duration(tester.element(bottom));
+        for (final opening in [true, false]) {
+          await tester.tapAt(_chromeTapPosition(tester));
+          await tester.pump();
+          await tester.pump(duration * phase);
+          final barBounds = tester.getRect(bottom);
+          final contentBounds = [
+            for (final content in contents) tester.getRect(content),
+          ];
+          final labels = [
+            for (final text in tester.widgetList<Text>(
+              find.descendant(of: bottom, matching: find.byType(Text)),
+            ))
+              text.data,
+          ];
+
+          final systemBars = opening
+              ? const FakeViewPadding(bottom: 24)
+              : const FakeViewPadding();
+          tester.view.padding = systemBars;
+          tester.view.viewPadding = systemBars;
+          // Rebuild at the same fake-clock timestamp: any displacement is an
+          // inset jump, not the toolbar's intentional slide animation.
+          for (var frame = 0; frame < 2; frame++) {
+            await tester.pump();
+            expect(tester.getRect(bottom), barBounds);
+            expect([
+              for (final content in contents) tester.getRect(content),
+            ], contentBounds);
+            expect([
+              for (final text in tester.widgetList<Text>(
+                find.descendant(of: bottom, matching: find.byType(Text)),
+              ))
+                text.data,
+            ], labels);
+            expect(tester.getRect(screen), screenBounds);
+            expect(tester.getRect(book), viewport);
+            expect(tester.state(book), same(readerState));
+            expect(_visibleParagraphs(tester), paragraphs);
+          }
+          await tester.pumpAndSettle();
+          expect(tester.getRect(book), viewport);
+          expect(_visibleParagraphs(tester), paragraphs);
+          if (opening) {
+            expect(tester.getRect(bottom).bottom, screenBounds.bottom);
+            expect(
+              tester.getRect(contents[1]).bottom,
+              lessThanOrEqualTo(screenBounds.bottom - 24),
+            );
+          } else {
+            expect(
+              tester.getRect(bottom).top,
+              greaterThanOrEqualTo(screenBounds.bottom),
+            );
+          }
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+  }
+
+  testWidgets(
+    'vertical EPUB folio floats over the book without a footer strip or reflow',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      const settings = ReaderSettings(
+        readingMode: ReadingMode.vertical,
+        backgroundColor: 0xFFFFCF80,
+        textColor: 0xFF102840,
+        textContrast: 0.7,
+        brightness: 0.5,
+      );
+      await sharedPrefs.setString(
+        'reader_settings',
+        jsonEncode(settings.toJson()),
+      );
+      final captureKey = GlobalKey();
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: captureKey,
+          child: _app(readable.copyWith(pageCount: 240)),
+        ),
+      );
+      await tester.tap(find.text('Open library'));
+      await tester.pumpAndSettle();
+      await _openReader(tester);
+      final book = find.byType(EpubNativeView);
+      await tester.drag(book, const Offset(0, -700));
+      await tester.pumpAndSettle();
+      final viewport = tester.getRect(find.byKey(captureKey));
+      final readingArea = tester.getRect(book);
+      final readerState = tester.state(book);
+      final paragraphs = _visibleParagraphs(tester);
+      final folio = find.byKey(const ValueKey('reader-page-number'));
+      expect(folio, findsOneWidget);
+      final bounds = tester.getRect(folio);
+      expect(readingArea, viewport);
+      expect(readingArea.contains(bounds.topLeft), isTrue);
+      expect(readingArea.contains(bounds.bottomRight), isTrue);
+
+      Future<List<int>> footerPixelsOutsideChip() async {
+        final boundary =
+            captureKey.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary;
+        final pixels = await tester.runAsync(() async {
+          final image = await boundary.toImage(pixelRatio: 1);
+          try {
+            return await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+          } finally {
+            image.dispose();
+          }
+        });
+        expect(pixels, isNotNull);
+        final bytes = pixels!.buffer.asUint8List(
+          pixels.offsetInBytes,
+          pixels.lengthInBytes,
+        );
+        final width = viewport.width.round();
+        final result = <int>[];
+        // Leave room for the chip's padding and rounded edge, but compare the
+        // actual composited book on both sides throughout the footer band.
+        final chip = bounds.inflate(32).shift(-viewport.topLeft);
+        for (
+          var y = chip.top.floor().clamp(0, viewport.height.round()).toInt();
+          y < viewport.height.round();
+          y++
+        ) {
+          for (var x = 0; x < width; x++) {
+            if (x >= chip.left && x < chip.right) continue;
+            final offset = (y * width + x) * 4;
+            result.addAll(bytes.getRange(offset, offset + 4));
+          }
+        }
+        expect(result, isNotEmpty);
+        return result;
+      }
+
+      final withFolio = await footerPixelsOutsideChip();
+      final container = ProviderScope.containerOf(tester.element(book));
+      final notifier = container.read(readerSettingsProvider.notifier);
+      await notifier.updateSettings(settings.copyWith(showPageNumber: false));
+      await tester.pumpAndSettle();
+      expect(folio, findsNothing);
+      expect(tester.getRect(book), readingArea);
+      expect(tester.state(book), same(readerState));
+      expect(_visibleParagraphs(tester), paragraphs);
+      expect(await footerPixelsOutsideChip(), orderedEquals(withFolio));
+
+      await notifier.updateSettings(settings);
+      await tester.pumpAndSettle();
+      expect(folio, findsOneWidget);
+      expect(tester.getRect(folio), bounds);
+      expect(tester.getRect(book), readingArea);
+      expect(_visibleParagraphs(tester), paragraphs);
+      await _showControls(tester);
+      expect(folio, findsNothing);
+      expect(tester.getRect(book), readingArea);
+      expect(_visibleParagraphs(tester), paragraphs);
+      await _showControls(tester);
+      expect(folio, findsOneWidget);
+      expect(tester.getRect(folio), bounds);
+      expect(tester.getRect(book), readingArea);
+      expect(tester.state(book), same(readerState));
+      expect(_visibleParagraphs(tester), paragraphs);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets(
     'paginated prose stays between both bars when Android insets appear and hide',
     (tester) async {
@@ -881,7 +1100,108 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
-  testWidgets('paged EPUB folio shows position and follows layout settings', (
+  testWidgets(
+    'paged EPUB keeps dimmed paper in exposed top and bottom bands without folio',
+    (tester) async {
+      const settings = ReaderSettings(
+        readingMode: ReadingMode.horizontal,
+        enableDualPageSpread: false,
+        backgroundColor: 0xFFFFCF80,
+        textColor: 0xFF102840,
+        textContrast: 0.7,
+        brightness: 0.5,
+      );
+      await sharedPrefs.setString(
+        'reader_settings',
+        jsonEncode(settings.toJson()),
+      );
+      final systemBars = FakeViewPadding(
+        top: 32 * tester.view.devicePixelRatio,
+        bottom: 24 * tester.view.devicePixelRatio,
+      );
+      tester.view.padding = systemBars;
+      tester.view.viewPadding = systemBars;
+      addTearDown(tester.view.resetPadding);
+      addTearDown(tester.view.resetViewPadding);
+
+      final captureKey = GlobalKey();
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: captureKey,
+          child: _app(readable.copyWith(pageCount: 240)),
+        ),
+      );
+      await tester.tap(find.text('Open library'));
+      await tester.pumpAndSettle();
+      await _openReader(tester);
+      expect(find.byKey(const ValueKey('reader-page-number')), findsOneWidget);
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ReaderScreen)),
+      );
+      await container
+          .read(readerSettingsProvider.notifier)
+          .updateSettings(settings.copyWith(showPageNumber: false));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('reader-page-number')), findsNothing);
+
+      final viewport = tester.getRect(find.byKey(captureKey));
+      final book = tester.getRect(find.byType(EpubNativeView));
+      expect(book.top, greaterThan(viewport.top + 32));
+      expect(book.bottom, lessThan(viewport.bottom - 24));
+      expect(
+        tester.getRect(find.byKey(const ValueKey('reader-top-bar'))).bottom,
+        lessThanOrEqualTo(viewport.top),
+      );
+      expect(
+        tester.getRect(find.byKey(const ValueKey('reader-bottom-bar'))).top,
+        greaterThanOrEqualTo(viewport.bottom),
+      );
+
+      final boundary =
+          captureKey.currentContext!.findRenderObject()!
+              as RenderRepaintBoundary;
+      // Rasterization needs the real event loop, not the widget fake clock.
+      final pixels = await tester.runAsync(() async {
+        final image = await boundary.toImage(pixelRatio: 1);
+        try {
+          return await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+        } finally {
+          image.dispose();
+        }
+      });
+      expect(pixels, isNotNull);
+      final paper = Color.alphaBlend(
+        Colors.black.withAlpha(100),
+        Color(settings.backgroundColor),
+      );
+      final expectedRgba = [
+        (paper.toARGB32() >> 16) & 0xFF,
+        (paper.toARGB32() >> 8) & 0xFF,
+        paper.toARGB32() & 0xFF,
+        0xFF,
+      ];
+      // Sample actual composited pixels in both system insets and the vacant
+      // toolbar rows; checking Scaffold.backgroundColor alone misses overlays.
+      for (final y in [
+        8,
+        (book.top - viewport.top - 8).round(),
+        (book.bottom - viewport.top + 8).round(),
+        viewport.height.round() - 8,
+      ]) {
+        final offset = (y * viewport.width.round() + 4) * 4;
+        expect(
+          pixels!.buffer.asUint8List(pixels.offsetInBytes + offset, 4),
+          orderedEquals(expectedRgba),
+          reason: 'Exposed reader band at y=$y must match dimmed paper',
+        );
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets('paged EPUB shows an estimate, then the exact passive folio', (
     tester,
   ) async {
     await sharedPrefs.setString(
@@ -893,16 +1213,22 @@ void main() {
         ).toJson(),
       ),
     );
-    await _open(tester, readable);
+    await _open(tester, readable.copyWith(pageCount: 240));
     final folio = find.byKey(const ValueKey('reader-page-number'));
     final book = find.byType(EpubNativeView);
     final readingArea = tester.getRect(book);
     String? displayed() => tester.widget<Text>(folio).data;
+    expect(displayed(), '≈1/240');
+    final provisionalBounds = tester.getRect(folio);
+    for (var tick = 0; tick < 150 && displayed()!.startsWith('≈'); tick++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
     expect(displayed(), matches(r'^1/[1-9]\d*$'));
     final total = int.parse(displayed()!.split('/').last);
     expect(tester.widget<Text>(folio).semanticsLabel, 'Page 1 of $total');
     final bounds = tester.getRect(folio);
     expect(bounds.top, greaterThanOrEqualTo(readingArea.bottom));
+    expect(bounds.center, provisionalBounds.center);
     expect(bounds.center.dx, closeTo(readingArea.center.dx, 0.5));
 
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);

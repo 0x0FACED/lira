@@ -22,6 +22,7 @@ import 'package:flutter/rendering.dart'
         SelectionResult,
         SelectionStatus,
         ScrollDirection;
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -735,6 +736,10 @@ class EpubNativeViewState extends State<EpubNativeView>
   (Size, EdgeInsets)? _lastPaginationGeometry;
   _PaginationWork? _paginationWork;
   int? _paginationFrameCallback;
+  static const _pageCountQuietPeriod = Duration(milliseconds: 300);
+  static const _pageCountSliceInterval = Duration(milliseconds: 16);
+  Timer? _pageCountTimer;
+  bool _pageCountVisible = false;
   bool _countingPages = false;
   _VisiblePagination? _retainedPagination;
   ({int current, int total})? _lastPageReport;
@@ -803,6 +808,17 @@ class EpubNativeViewState extends State<EpubNativeView>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _pageCountVisible = TickerMode.valuesOf(context).enabled;
+    if (_pageCountVisible) {
+      _schedulePageCount();
+    } else {
+      _cancelPageCount();
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant EpubNativeView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.onHighlightTapped != widget.onHighlightTapped) {
@@ -815,6 +831,7 @@ class EpubNativeViewState extends State<EpubNativeView>
     }
     if ((oldWidget.onPaginatedPageChanged == null) !=
         (widget.onPaginatedPageChanged == null)) {
+      _cancelPageCount();
       _hasPageReport = false;
       _schedulePaginatedPageReport();
       _schedulePagination();
@@ -912,6 +929,7 @@ class EpubNativeViewState extends State<EpubNativeView>
     _cancelHighlightTap();
     _cancelProgressIndex();
     _cancelPaginationCallback();
+    _cancelPageCount();
     _pageTurnController.dispose();
     _pageTurnImage?.dispose();
     _pageTurnDestinationImage?.dispose();
@@ -1318,7 +1336,9 @@ class EpubNativeViewState extends State<EpubNativeView>
     } else if (x > width * _rightTapZoneStart) {
       _nextPage();
     } else {
+      _cancelPageCount();
       widget.onCenterTapped?.call();
+      _schedulePageCount();
     }
   }
 
@@ -2006,6 +2026,7 @@ class EpubNativeViewState extends State<EpubNativeView>
   }
 
   void _jumpToLocation(EpubLocation location) {
+    _cancelPageCount();
     _clearPageTurn();
     _retainVisiblePagination();
     _queuedPageTurn = null;
@@ -2530,6 +2551,7 @@ class EpubNativeViewState extends State<EpubNativeView>
 
   void _invalidatePagination() {
     _cancelPaginationCallback();
+    _cancelPageCount();
     if (_paginationWork case final work?) _forgetCountedChapter(work);
     _paginationWork = null;
     _paginatedPages = [];
@@ -2609,10 +2631,50 @@ class EpubNativeViewState extends State<EpubNativeView>
   }
 
   bool _needsPageCount(_PaginationWork work) =>
+      _pageCountVisible &&
+      widget.settings.readingMode == ReadingMode.horizontal &&
       widget.onPaginatedPageChanged != null &&
       _pendingRestore == null &&
       _retainedPagination == null &&
+      _pageTurnImage == null &&
+      !_imageLayoutScheduled &&
+      !_imageLayoutDeferred &&
       work.pageCounts.length < widget.epub.chapters.length;
+
+  void _cancelPageCount() {
+    _pageCountTimer?.cancel();
+    _pageCountTimer = null;
+  }
+
+  void _schedulePageCount([Duration delay = _pageCountQuietPeriod]) {
+    final work = _paginationWork;
+    if (_pageCountTimer != null || work == null || !_needsPageCount(work)) {
+      return;
+    }
+    _pageCountTimer = Timer(delay, () {
+      _pageCountTimer = null;
+      if (!mounted || !identical(work, _paginationWork)) return;
+      if (!_needsPageCount(work)) return;
+      final scheduler = SchedulerBinding.instance;
+      // TextPainter is root-isolate only. Never spend an animation frame
+      // measuring pages solely for the folio, or compete with pending layout.
+      if (scheduler.hasScheduledFrame || scheduler.transientCallbackCount > 0) {
+        _schedulePageCount();
+        return;
+      }
+      _countingPages = true;
+      try {
+        _runPageCountSlice(work);
+      } finally {
+        _countingPages = false;
+      }
+      if (work.pageCounts.length == widget.epub.chapters.length) {
+        _schedulePaginatedPageReport();
+      } else {
+        _schedulePageCount(_pageCountSliceInterval);
+      }
+    });
+  }
 
   void _schedulePagination() {
     final work = _paginationWork;
@@ -2620,10 +2682,14 @@ class EpubNativeViewState extends State<EpubNativeView>
         work == null ||
         !mounted ||
         _pageTurnImage != null ||
-        widget.settings.readingMode != ReadingMode.horizontal ||
-        (_paginationDemand(work) == null && !_needsPageCount(work))) {
+        widget.settings.readingMode != ReadingMode.horizontal) {
       return;
     }
+    if (_paginationDemand(work) == null) {
+      _schedulePageCount();
+      return;
+    }
+    _cancelPageCount();
     _paginationFrameCallback = WidgetsBinding.instance.scheduleFrameCallback((
       _,
     ) {
@@ -2633,13 +2699,6 @@ class EpubNativeViewState extends State<EpubNativeView>
       if (_pageTurnImage == null) {
         if (_paginationDemand(work) != null) {
           setState(() => _runPaginationSlice(work));
-        } else if (_needsPageCount(work)) {
-          _countingPages = true;
-          try {
-            _runPageCountSlice(work);
-          } finally {
-            _countingPages = false;
-          }
         }
         _schedulePaginatedPageReport();
         if (_queuedPageTurn case final direction?) {
@@ -2709,6 +2768,9 @@ class EpubNativeViewState extends State<EpubNativeView>
             size.height - insets.vertical,
             source: elements,
           ).iterator;
+          // A whole XHTML document may already exhaust this slice. Keep its
+          // iterator for the next turn rather than also laying out a page now.
+          if (watch.elapsedMicroseconds >= 2000) return;
         }
       }
       final chapter = work.countChapter!;

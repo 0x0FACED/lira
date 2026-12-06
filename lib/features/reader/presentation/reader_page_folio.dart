@@ -13,6 +13,7 @@ class ReaderPageFolio extends StatelessWidget {
     required this.alignment,
     required this.style,
     this.approximate = false,
+    this.paper,
   });
 
   final int current;
@@ -20,6 +21,7 @@ class ReaderPageFolio extends StatelessWidget {
   final ReaderPageNumberAlignment alignment;
   final TextStyle style;
   final bool approximate;
+  final Color? paper;
 
   static double extent(BuildContext context, TextStyle style) =>
       (MediaQuery.textScalerOf(context).scale(style.fontSize ?? 12) *
@@ -30,6 +32,16 @@ class ReaderPageFolio extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final label = Text(
+      '${approximate ? '≈' : ''}$current/$total',
+      key: const ValueKey('reader-page-number'),
+      style: style.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+      semanticsLabel: approximate
+          ? l10n.readerEstimatedPageNumberOf(current, total)
+          : l10n.readerPageNumberOf(current, total),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
     return IgnorePointer(
       child: SafeArea(
         top: false,
@@ -46,18 +58,20 @@ class ReaderPageFolio extends StatelessWidget {
                 ReaderPageNumberAlignment.center => Alignment.center,
                 ReaderPageNumberAlignment.right => Alignment.centerRight,
               },
-              child: Text(
-                '${approximate ? '≈' : ''}$current/$total',
-                key: const ValueKey('reader-page-number'),
-                style: style.copyWith(
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-                semanticsLabel: approximate
-                    ? l10n.readerEstimatedPageNumberOf(current, total)
-                    : l10n.readerPageNumberOf(current, total),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
+              child: paper == null
+                  ? label
+                  : DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: paper,
+                        borderRadius: BorderRadius.circular(AppSpacing.xs),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.xs,
+                        ),
+                        child: label,
+                      ),
+                    ),
             ),
           ),
         ),

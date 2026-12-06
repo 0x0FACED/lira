@@ -261,6 +261,23 @@ Future<void> _pumpEveryFrame(WidgetTester tester, VoidCallback check) async {
   } while (tester.binding.hasScheduledFrame);
 }
 
+Future<void> _pumpUntilExactPageReport(
+  WidgetTester tester,
+  List<({int current, int total})?> reports, {
+  bool Function(({int current, int total}) value)? matches,
+}) async {
+  for (var frame = 0; frame < 2000; frame++) {
+    await tester.pump(const Duration(milliseconds: 16));
+    final latest = reports.isEmpty ? null : reports.last;
+    if (latest != null &&
+        (matches == null || matches(latest)) &&
+        !tester.binding.hasScheduledFrame) {
+      return;
+    }
+  }
+  fail('An exact page report must arrive within 32 seconds of fake time');
+}
+
 Future<void> _tapFirstGlyph(WidgetTester tester, String text) {
   final paragraph = _paragraph(tester, text);
   final box = paragraph
@@ -4097,7 +4114,7 @@ void main() {
           },
         ),
       );
-      await tester.pumpAndSettle();
+      await _pumpUntilExactPageReport(tester, reports);
       expect(reports.first, isNull);
       expect(reports.last!.current, greaterThan(1));
       expect(key.currentState!.parsedChapterAnchors(0), isNull);
@@ -4106,17 +4123,25 @@ void main() {
       key.currentState!.goToLocation(
         EpubLocation.fromPosition(chapterIndex: 0, hasExactCharOffset: true),
       );
-      await tester.pumpAndSettle();
+      await _pumpUntilExactPageReport(
+        tester,
+        reports,
+        matches: (value) => value == (current: 1, total: total),
+      );
       expect(reports.last, (current: 1, total: total));
       for (var current = 2; current <= total; current++) {
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-        await tester.pumpAndSettle();
+        await _pumpUntilExactPageReport(
+          tester,
+          reports,
+          matches: (value) => value == (current: current, total: total),
+        );
         expect(reports.last, (current: current, total: total));
       }
       expect(visitedChapters, {0, 1, 2});
       final reportCount = reports.length;
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-      await tester.pumpAndSettle();
+      await _pumpUntilExactPageReport(tester, reports);
       expect(reports.length, reportCount);
       expect(tester.takeException(), isNull);
     },
@@ -4179,16 +4204,16 @@ void main() {
         },
       ),
     );
-    await tester.pumpAndSettle();
+    await _pumpEveryFrame(tester, () {});
     expect(precedingReads, 0);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-    await tester.pumpAndSettle();
+    await _pumpEveryFrame(tester, () {});
     expect(precedingReads, 0);
     rebuild(() => enabled = true);
     await tester.pump();
     expect(reports, [null]);
     expect(find.byType(CircularProgressIndicator), findsNothing);
-    await tester.pumpAndSettle();
+    await _pumpUntilExactPageReport(tester, reports);
     expect(reports.last!.current, greaterThan(2));
     expect(precedingReads, 1);
     final previousTotal = reports.last!.total;
@@ -4196,13 +4221,13 @@ void main() {
     await tester.pump();
     reports.clear();
     rebuild(() => size = const Size(420, 300));
-    await tester.pumpAndSettle();
+    await _pumpEveryFrame(tester, () {});
     expect(reports, isEmpty);
     expect(precedingReads, 1);
     rebuild(() => enabled = true);
     await tester.pump();
     expect(reports, [null]);
-    await tester.pumpAndSettle();
+    await _pumpUntilExactPageReport(tester, reports);
     expect(reports.last!.total, greaterThan(previousTotal));
     expect(precedingReads, 2);
     expect(tester.takeException(), isNull);
@@ -4240,7 +4265,7 @@ void main() {
           },
         ),
       );
-      await tester.pumpAndSettle();
+      await _pumpUntilExactPageReport(tester, reports);
       final wideTotal = reports.last!.total;
       reports.clear();
       rebuild(() => size = const Size(420, 300));
@@ -4248,7 +4273,7 @@ void main() {
       expect(reports.first, isNull);
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(find.byType(RichText), findsWidgets);
-      await tester.pumpAndSettle();
+      await _pumpUntilExactPageReport(tester, reports);
       final narrowTotal = reports.last!.total;
       expect(narrowTotal, greaterThan(wideTotal));
       reports.clear();
@@ -4256,7 +4281,7 @@ void main() {
       await tester.pump();
       expect(reports.first, isNull);
       expect(find.byType(CircularProgressIndicator), findsNothing);
-      await tester.pumpAndSettle();
+      await _pumpUntilExactPageReport(tester, reports);
       expect(reports.last!.total, greaterThan(narrowTotal));
       expect(reports.last!.current, 1);
       expect(tester.takeException(), isNull);
@@ -4297,19 +4322,23 @@ void main() {
         },
       ),
     );
-    await tester.pumpAndSettle();
+    await _pumpUntilExactPageReport(tester, reports);
     final total = reports.last!.total;
     expect(reports.last!.current, 1);
     for (var current = 3; current <= total; current += 2) {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-      await tester.pumpAndSettle();
+      await _pumpUntilExactPageReport(
+        tester,
+        reports,
+        matches: (value) => value == (current: current, total: total),
+      );
       expect(reports.last, (current: current, total: total));
     }
     rebuild(() => dualPage = false);
     await tester.pump();
     expect(reports.last, isNull);
     expect(find.byType(CircularProgressIndicator), findsNothing);
-    await tester.pumpAndSettle();
+    await _pumpUntilExactPageReport(tester, reports);
     expect(reports.last!.total, lessThan(total));
     expect(tester.takeException(), isNull);
   });
@@ -4364,7 +4393,7 @@ void main() {
       expect(latest!.charOffset, greaterThan(0));
       expect(find.byType(CircularProgressIndicator), findsNothing);
       rebuild(() => enabled = false);
-      await tester.pumpAndSettle();
+      await _pumpEveryFrame(tester, () {});
       expect(reports.whereType<({int current, int total})>(), isEmpty);
       expect(percentage, isNotNull);
       expect(percentage, greaterThan(0));
@@ -4414,7 +4443,7 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await _pumpUntilExactPageReport(tester, reports);
     expect(reports.last, isNotNull);
     expect(completer.addedListeners, initialListeners);
     expect(tester.takeException(), isNull);
@@ -4468,12 +4497,16 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await _pumpUntilExactPageReport(tester, reports);
     final fallbackTotal = reports.last!.total;
     key.currentState!.goToLocation(
       EpubLocation.fromPosition(chapterIndex: 1, hasExactCharOffset: true),
     );
-    await tester.pumpAndSettle();
+    await _pumpUntilExactPageReport(
+      tester,
+      reports,
+      matches: (value) => value.current > 1,
+    );
     reports.clear();
     final image = await tester.runAsync(() async {
       final validBytes = await _rasterBytes(16, 1);
@@ -4483,12 +4516,126 @@ void main() {
       return frame.image;
     });
     decoded.complete(ImageInfo(image: image!));
-    await tester.pumpAndSettle();
+    await _pumpUntilExactPageReport(tester, reports);
     expect(reports, contains(null));
     expect(reports.last!.total, lessThan(fallbackTotal));
     expect(reports.last!.current, greaterThan(1));
     expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(_renderedText(tester), contains('IMAGE'));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('exact page counting waits for panel animation to become idle', (
+    tester,
+  ) async {
+    var distantReads = 0;
+    final book = ParsedEpub(
+      title: 'Idle page counting',
+      author: 'Lira',
+      chapters: [
+        EpubChapter(
+          title: 'Visible',
+          fileName: 'visible.xhtml',
+          htmlContent: '<p>${'VISIBLE READING CONTENT. ' * 300}</p>',
+        ),
+        for (var chapter = 1; chapter < 3; chapter++)
+          EpubChapter(
+            title: 'Neighbour $chapter',
+            fileName: 'neighbour$chapter.xhtml',
+            htmlContent: '<p>NEIGHBOUR $chapter</p>',
+          ),
+        _ObservedChapter(
+          title: 'Distant',
+          fileName: 'distant.xhtml',
+          htmlContent: [
+            for (var paragraph = 0; paragraph < 400; paragraph++)
+              '<p>DISTANT $paragraph '
+                  '${'Unvisited chapter content. ' * 8}</p>',
+          ].join(),
+          onRead: () => distantReads++,
+        ),
+      ],
+      toc: const [],
+      images: const {},
+    );
+    final reports = <({int current, int total})?>[];
+    EpubLocation? latest;
+    final panel = AnimationController(
+      vsync: tester,
+      duration: const Duration(milliseconds: 600),
+    )..repeat(reverse: true);
+    addTearDown(panel.dispose);
+    await tester.pumpWidget(
+      _frame(
+        Stack(
+          children: [
+            Positioned.fill(
+              child: MediaQuery(
+                data: const MediaQueryData(disableAnimations: true),
+                child: EpubNativeView(
+                  epub: book,
+                  settings: const ReaderSettings(
+                    readingMode: ReadingMode.horizontal,
+                    enableDualPageSpread: false,
+                  ),
+                  theme: ThemeData.light(),
+                  onPaginatedPageChanged: reports.add,
+                  onPositionBeforeProgress: (value) => latest = value,
+                ),
+              ),
+            ),
+            Positioned(
+              top: 0,
+              right: 0,
+              child: FadeTransition(
+                opacity: panel,
+                child: const SizedBox(
+                  width: 80,
+                  height: 16,
+                  child: ColoredBox(color: Colors.black),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    for (
+      var frame = 0;
+      frame < 60 &&
+          find.byType(CircularProgressIndicator).evaluate().isNotEmpty;
+      frame++
+    ) {
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(distantReads, 0);
+      expect(reports.whereType<({int current, int total})>(), isEmpty);
+    }
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(latest!.chapterIndex, 0);
+    expect(latest!.charOffset, 0);
+    for (var frame = 0; frame < 45; frame++) {
+      if (frame == 20) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      }
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(tester.binding.transientCallbackCount, greaterThan(0));
+      expect(tester.binding.hasScheduledFrame, isTrue);
+      expect(distantReads, 0);
+      expect(reports.whereType<({int current, int total})>(), isEmpty);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(_renderedText(tester), contains('VISIBLE READING CONTENT.'));
+    }
+    expect(latest!.chapterIndex, 0);
+    expect(latest!.charOffset, greaterThan(0));
+    panel.stop();
+    await _pumpUntilExactPageReport(tester, reports);
+    expect(distantReads, 1);
+    expect(reports.first, isNull);
+    expect(reports.whereType<({int current, int total})>(), hasLength(1));
+    expect(reports.last!.current, 2);
+    expect(reports.last!.total, greaterThan(book.chapters.length));
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(_renderedText(tester), contains('VISIBLE READING CONTENT.'));
     expect(tester.takeException(), isNull);
   });
 }
