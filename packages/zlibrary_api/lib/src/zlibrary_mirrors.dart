@@ -4,6 +4,8 @@
 /// that catalog's /access-info download lists the remaining main domains.
 /// Availability varies by network; a browser verification page is not a result.
 const List<String> defaultZLibraryMirrors = [
+  'https://z-library.ec',
+  'https://libb.la',
   'https://z-library.biz',
   'https://z-lib.sk',
   'https://z-library.im',
@@ -12,7 +14,7 @@ const List<String> defaultZLibraryMirrors = [
 ];
 
 /// Official plain-text access information linked from the catalog footer.
-const String zLibraryMirrorDirectoryUrl = 'https://z-library.biz/access-info';
+const String zLibraryMirrorDirectoryUrl = 'https://z-library.ec/access-info';
 
 /// Accepts a host or HTTPS origin, never a URL containing credentials or a path.
 String normalizeZLibraryMirror(String value) {

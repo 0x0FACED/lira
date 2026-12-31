@@ -282,6 +282,32 @@ void main() {
         Fb2Parser.parse(Uint8List.fromList([0xff, 0xfe, 0x41]), zipped: false),
         throwsA(isA<FormatException>()),
       );
+      await expectLater(
+        Fb2Parser.parse(
+          _utf8(
+            '<FictionBook><body><section><p>Text</p></section></body>'
+            '<binary content-type="image/png">${base64.encode(_png)}</binary>'
+            '</FictionBook>',
+          ),
+          zipped: false,
+        ),
+        throwsA(isA<FormatException>()),
+      );
+    },
+  );
+
+  test(
+    'keeps the first image when an FB2 repeats a binary ID',
+    () async {
+      final secondPng = Uint8List.fromList([..._png, 0]);
+      final source = _book().replaceFirst(
+        '</FictionBook>',
+        '<binary id="cover" content-type="image/png">${base64.encode(secondPng)}</binary>'
+            '</FictionBook>',
+      );
+      final book = await Fb2Parser.parse(_utf8(source), zipped: false);
+      expect(book.images.keys, ['fb2/images/image-1.png']);
+      expect(book.coverImage, _png);
     },
   );
 

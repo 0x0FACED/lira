@@ -219,9 +219,10 @@ class _FictionBook {
     for (final binary in root.childElements) {
       if (binary.name.local != 'binary') continue;
       final id = _attribute(binary, 'id');
-      if (id == null || id.isEmpty || !ids.add(id)) {
-        throw const FormatException('Missing or duplicate FB2 binary ID');
+      if (id == null || id.isEmpty) {
+        throw const FormatException('Missing FB2 binary ID');
       }
+      if (!ids.add(id)) continue;
       final type = (_attribute(binary, 'content-type') ?? '')
           .toLowerCase()
           .trim();
