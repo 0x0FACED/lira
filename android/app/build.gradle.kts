@@ -1,3 +1,4 @@
+import java.util.Base64
 import java.util.Properties
 import java.io.FileInputStream
 
@@ -13,6 +14,18 @@ val keystoreProperties = Properties()
 if (keystorePropertiesFile.exists()) {
     FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
 }
+
+val dartDefines = (project.findProperty("dart-defines") as String?)
+    ?.split(',')
+    ?.mapNotNull { encoded ->
+        runCatching {
+            String(Base64.getDecoder().decode(encoded), Charsets.UTF_8)
+        }.getOrNull()
+    }
+    ?: emptyList()
+val isPreviewBuild =
+    dartDefines.contains("LIRA_PREVIEW=true") ||
+        (project.findProperty("preview")?.toString()?.toBoolean() == true)
 
 android {
     namespace = "dev.u0xfaced.lira"
@@ -30,6 +43,11 @@ android {
 
     defaultConfig {
         applicationId = "dev.u0xfaced.lira"
+        if (isPreviewBuild) {
+            applicationIdSuffix = ".preview"
+        }
+        manifestPlaceholders["appLabel"] =
+            if (isPreviewBuild) "Lira Preview" else "lira"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode

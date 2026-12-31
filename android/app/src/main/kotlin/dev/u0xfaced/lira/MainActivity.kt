@@ -1,7 +1,10 @@
 package dev.u0xfaced.lira
 
+import android.content.Intent
 import android.graphics.Rect
+import android.net.Uri
 import android.os.Build
+import android.provider.OpenableColumns
 import android.view.View
 import android.view.ViewTreeObserver
 import android.view.WindowInsets
@@ -10,10 +13,18 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.android.FlutterSurfaceView
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
+import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
     private var readerChromeChannel: MethodChannel? = null
     private var updatesChannel: MethodChannel? = null
+    private var incomingFilesChannel: MethodChannel? = null
+    private var incomingFilesReady = false
+    private var pendingIncomingFile: Map<String, String?>? = null
+    private val incomingExecutor = Executors.newSingleThreadExecutor()
     private var flutterRefreshRate: FlutterRefreshRate? = null
     private var readerChromeVisible: Boolean? = null
     private var originalSystemUiVisibility = 0
@@ -81,6 +92,103 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+        incomingFilesChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "dev.u0xfaced.lira/incoming_files",
+        ).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getInitialFile" -> {
+                        incomingFilesReady = true
+                        val file = pendingIncomingFile
+                        pendingIncomingFile = null
+                        result.success(file)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
+        handleIncomingIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_VIEW) return
+        val uri = intent.data ?: return
+        val mimeType = intent.type
+        // Mark handled so activity recreation does not re-import the same file.
+        intent.action = null
+        incomingExecutor.execute {
+            val payload = copyIncomingUri(uri, mimeType) ?: return@execute
+            runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                val channel = incomingFilesChannel
+                if (incomingFilesReady && channel != null) {
+                    channel.invokeMethod("onFileOpened", payload)
+                } else {
+                    pendingIncomingFile = payload
+                }
+            }
+        }
+    }
+
+    private fun copyIncomingUri(uri: Uri, intentMimeType: String?): Map<String, String?>? {
+        return try {
+            val resolver = applicationContext.contentResolver
+            val resolvedMime = resolver.getType(uri) ?: intentMimeType
+            val rawName = queryDisplayName(uri) ?: uri.lastPathSegment ?: "book"
+            val safeName = sanitizeFilename(rawName)
+            val rootDir = File(applicationContext.cacheDir, "incoming").apply { mkdirs() }
+            val dir = File(rootDir, UUID.randomUUID().toString()).apply { mkdirs() }
+            val target = File(dir, safeName)
+            if (!target.canonicalPath.startsWith(dir.canonicalPath + File.separator)) {
+                return null
+            }
+            val input = resolver.openInputStream(uri) ?: return null
+            input.use { stream ->
+                FileOutputStream(target).use { output ->
+                    stream.copyTo(output)
+                }
+            }
+            mapOf(
+                "path" to target.absolutePath,
+                "name" to safeName,
+                "mimeType" to resolvedMime,
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun queryDisplayName(uri: Uri): String? {
+        return try {
+            applicationContext.contentResolver
+                .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (index >= 0) cursor.getString(index) else null
+                    } else {
+                        null
+                    }
+                }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun sanitizeFilename(raw: String): String {
+        val lastSegment = raw.substringAfterLast('/').substringAfterLast('\\')
+        val cleaned = lastSegment
+            .replace("\u0000", "")
+            .replace("..", "_")
+            .trim()
+        return if (cleaned.isEmpty() || cleaned == "." || cleaned == "..") "book" else cleaned
     }
 
     @Suppress("DEPRECATION")
@@ -190,10 +298,18 @@ class MainActivity : FlutterActivity() {
         flutterRefreshRate?.dispose()
         flutterRefreshRate = null
         restoreSystemBars()
+        incomingFilesReady = false
+        incomingFilesChannel?.setMethodCallHandler(null)
+        incomingFilesChannel = null
         readerChromeChannel?.setMethodCallHandler(null)
         readerChromeChannel = null
         updatesChannel?.setMethodCallHandler(null)
         updatesChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    override fun onDestroy() {
+        incomingExecutor.shutdown()
+        super.onDestroy()
     }
 }
