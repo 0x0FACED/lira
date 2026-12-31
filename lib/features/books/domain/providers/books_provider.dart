@@ -14,6 +14,7 @@ import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:zlibrary_api/zlibrary_api.dart';
 
+import '../../../../core/database/sync_change_tracker.dart';
 import '../../../../core/di/injection.dart';
 import '../../../../core/providers/preferences_provider.dart';
 import '../../../../core/network/proxy_http_overrides.dart';
@@ -22,11 +23,13 @@ import '../../../search/domain/providers/book_source_clients.dart';
 import '../../../search/domain/models/search_result_item.dart';
 import '../models/book_dto.dart';
 import '../book_format.dart';
+import '../book_format_sniffer.dart';
 import '../../data/open_library_client.dart';
 import '../../data/open_library_covers.dart';
 import '../../data/repositories/books_local_repository.dart';
 import '../../../search/domain/providers/download_provider.dart';
 import '../open_library_genres.dart';
+import 'book_lists_provider.dart';
 import 'book_organization_provider.dart';
 import 'favorite_books_provider.dart';
 import 'open_library_preferences.dart';
@@ -38,10 +41,6 @@ final booksControllerProvider =
     });
 
 class BooksController extends AsyncNotifier<List<BookDto>> {
-  static const _desktopUserAgent =
-      'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 '
-      '(KHTML, like Gecko) Chrome/96.0.4664.110 Safari/537.36';
-
   late final BooksLocalRepository _repository = getIt<BooksLocalRepository>();
 
   @override
@@ -72,21 +71,65 @@ class BooksController extends AsyncNotifier<List<BookDto>> {
 
     if (file == null) return; // User cancelled
 
-    final filename = file.name;
-    final suffix = p.extension(filename).replaceAll('.', '').toLowerCase();
-    final extension = suffix == 'zip' ? 'fb2.zip' : suffix;
-    if (!isSupportedBookFormat(extension)) {
-      throw UnsupportedError('Unsupported file format: $suffix');
+    await _importLocalFile(
+      sourcePath: file.path,
+      displayName: file.name,
+      mimeType: file.mimeType,
+    );
+  }
+
+  /// Imports an externally opened file (e.g. Android VIEW intent) or returns the
+  /// existing library entry if an identical copy is already saved.
+  Future<BookDto> importExternalBook({
+    required String path,
+    String? fileName,
+    String? mimeType,
+  }) => _importLocalFile(
+    sourcePath: path,
+    displayName: fileName ?? p.basename(path),
+    mimeType: mimeType,
+    reuseExistingByHash: true,
+  );
+
+  Future<BookDto> _importLocalFile({
+    required String sourcePath,
+    required String displayName,
+    String? mimeType,
+    bool reuseExistingByHash = false,
+  }) async {
+    final extension = await resolveBookFormat(
+      sourcePath,
+      fileName: displayName,
+      mimeType: mimeType,
+    );
+    if (extension == null || !isSupportedBookFormat(extension)) {
+      final suffix = p.extension(displayName).replaceAll('.', '').toLowerCase();
+      throw UnsupportedError(
+        'Unsupported file format: ${suffix.isEmpty ? 'unknown' : suffix}',
+      );
+    }
+
+    if (reuseExistingByHash) {
+      final hash = await SyncChangeTracker.fingerprint(sourcePath);
+      if (hash != null) {
+        final existing = await _repository.getSavedBookByContentHash(hash);
+        final existingPath = existing?.fileUrl;
+        if (existing != null &&
+            existingPath != null &&
+            existingPath.isNotEmpty &&
+            await File(existingPath).exists()) {
+          return existing;
+        }
+      }
     }
 
     // Validate before creating a library copy: arbitrary ZIPs and broken FB2
     // must surface through the existing recoverable import error.
-    final parsedFb2 = extension == 'fb2' || extension == 'fb2.zip'
-        ? await Fb2Parser.parseFile(file.path, zipped: extension == 'fb2.zip')
+    final isFb2 = extension == 'fb2' || extension == 'fb2.zip';
+    final parsedFb2 = isFb2
+        ? await Fb2Parser.parseFile(sourcePath, zipped: extension == 'fb2.zip')
         : null;
-    var title = filename.toLowerCase().endsWith('.$extension')
-        ? filename.substring(0, filename.length - extension.length - 1)
-        : p.basenameWithoutExtension(filename);
+    var title = bookBaseTitleFromName(displayName, extension);
 
     // Copy file to local app directory
     final appDocDir = await getApplicationDocumentsDirectory();
@@ -100,14 +143,14 @@ class BooksController extends AsyncNotifier<List<BookDto>> {
     String? coverPath;
     var saved = false;
     try {
-      await File(file.path).copy(newFilePath);
+      await File(sourcePath).copy(newFilePath);
 
       // Extract cover and metadata
       String author = '';
       String? isbn;
       var usedFilename = true;
       int pageCount = 0;
-      int fileSizeBytes = await File(file.path).length();
+      int fileSizeBytes = await File(sourcePath).length();
 
       if (isReflowableBookFormat(extension)) {
         try {
@@ -119,35 +162,13 @@ class BooksController extends AsyncNotifier<List<BookDto>> {
             usedFilename = false;
           }
           isbn = _singleIsbn(parsed.identifiers);
-
-          // Estimate page count based on total characters (~1800 chars/page)
-          final totalChars = parsed.chapters.fold<int>(
-            0,
-            (sum, c) =>
-                sum + c.htmlContent.replaceAll(RegExp(r'<[^>]*>'), '').length,
+          pageCount = _estimateReflowablePageCount(parsed);
+          coverPath = await _saveReflowableCover(
+            parsed,
+            bookId: bookId,
+            appDocDir: appDocDir,
+            isFb2: isFb2,
           );
-          pageCount = (totalChars / 1800).ceil().clamp(1, 999999);
-
-          if (parsed.coverImage != null) {
-            final coversDir = Directory(p.join(appDocDir.path, 'covers'));
-            if (!await coversDir.exists()) {
-              await coversDir.create(recursive: true);
-            }
-            final image = parsed.coverImage!;
-            // Sanitized FB2 vector images always begin with a plain SVG tag.
-            final vector =
-                parsedFb2 != null &&
-                image.length >= 4 &&
-                image[0] == 0x3c &&
-                image[1] == 0x73 &&
-                image[2] == 0x76 &&
-                image[3] == 0x67;
-            coverPath = p.join(
-              coversDir.path,
-              '$bookId.${vector ? 'svg' : 'jpg'}',
-            );
-            await File(coverPath).writeAsBytes(image);
-          }
         } catch (e) {
           // ignore: avoid_print
           print('Error extracting $extension metadata: $e');
@@ -155,33 +176,17 @@ class BooksController extends AsyncNotifier<List<BookDto>> {
       } else if (extension == 'pdf') {
         try {
           final doc = await PdfDocument.openFile(newFilePath);
-          pageCount = doc.pages.length;
-
-          if (doc.pages.isNotEmpty) {
-            final page = doc.pages[0];
-            final pdfImage = await page.render(
-              fullWidth: 300,
-              fullHeight: (300 * page.height / page.width).roundToDouble(),
+          try {
+            final extracted = await _extractPdfMetadataAndCover(
+              doc,
+              bookId: bookId,
+              appDocDir: appDocDir,
             );
-            if (pdfImage != null) {
-              final coversDir = Directory(p.join(appDocDir.path, 'covers'));
-              if (!await coversDir.exists()) {
-                await coversDir.create(recursive: true);
-              }
-              final path = p.join(coversDir.path, '$bookId.png');
-              // Encode RGBA pixels to PNG
-              final pngBytes = await _encodePng(
-                pdfImage.pixels,
-                pdfImage.width,
-                pdfImage.height,
-              );
-              if (pngBytes != null) {
-                coverPath = path;
-                await File(path).writeAsBytes(pngBytes);
-              }
-            }
+            pageCount = extracted.pageCount;
+            coverPath = extracted.coverPath;
+          } finally {
+            await doc.dispose();
           }
-          doc.dispose();
         } catch (e) {
           // ignore: avoid_print
           print('Error extracting PDF cover: $e');
@@ -209,6 +214,7 @@ class BooksController extends AsyncNotifier<List<BookDto>> {
       if (isbn != null) {
         unawaited(_autoEnrich(newBook, isbn, replaceFilename: usedFilename));
       }
+      return newBook;
     } finally {
       if (!saved) {
         for (final path in [newFilePath, coverPath]) {
@@ -241,11 +247,7 @@ class BooksController extends AsyncNotifier<List<BookDto>> {
     ZLibraryApi? zLibApi;
     String? zLibReferer;
 
-    if (book.source == SearchResultSource.anna) {
-      downloadLinks = await ref
-          .read(annaArchiveClientProvider)
-          .getDownloadLinks(book.id);
-    } else if (book.source == SearchResultSource.zlibrary) {
+    if (book.source == SearchResultSource.zlibrary) {
       final api = ref.read(zLibraryApiProvider);
       zLibApi = api;
       final zBook = book.originalObject as ZLibraryBook;
@@ -298,11 +300,7 @@ class BooksController extends AsyncNotifier<List<BookDto>> {
         connectTimeout: const Duration(seconds: 20),
         sendTimeout: const Duration(seconds: 20),
         receiveTimeout: const Duration(minutes: 2),
-        headers: {
-          'User-Agent': zLibApi == null
-              ? _desktopUserAgent
-              : ZLibraryApi.userAgent,
-        },
+        headers: {'User-Agent': ZLibraryApi.userAgent},
       ),
     );
     dio.httpClientAdapter = IOHttpClientAdapter(
@@ -381,6 +379,11 @@ class BooksController extends AsyncNotifier<List<BookDto>> {
             downloadedEpub = await EpubParser.parse(
               await File(newFilePath).readAsBytes(),
             );
+          } else if (extension == 'fb2' || extension == 'fb2.zip') {
+            downloadedEpub = await Fb2Parser.parseFile(
+              newFilePath,
+              zipped: extension == 'fb2.zip',
+            );
           } else if (extension == 'pdf') {
             downloadedPdf = await PdfDocument.openFile(newFilePath);
           } else {
@@ -438,54 +441,28 @@ class BooksController extends AsyncNotifier<List<BookDto>> {
       if (author.isEmpty) {
         author = _authorMetadata(parsed.author);
       }
-      final totalChars = parsed.chapters.fold<int>(
-        0,
-        (sum, c) =>
-            sum + c.htmlContent.replaceAll(RegExp(r'<[^>]*>'), '').length,
-      );
-      pageCount = (totalChars / 1800).ceil().clamp(1, 999999);
-      final coverImage = parsed.coverImage;
-      if (coverImage != null) {
-        try {
-          final coversDir = Directory(p.join(appDocDir.path, 'covers'));
-          await coversDir.create(recursive: true);
-          final path = p.join(coversDir.path, '$bookId.jpg');
-          await File(path).writeAsBytes(coverImage);
-          coverPath = path;
-        } catch (e) {
-          print('Error saving EPUB cover: $e');
-        }
+      pageCount = _estimateReflowablePageCount(parsed);
+      try {
+        coverPath = await _saveReflowableCover(
+          parsed,
+          bookId: bookId,
+          appDocDir: appDocDir,
+          isFb2: extension == 'fb2' || extension == 'fb2.zip',
+        );
+      } catch (e) {
+        print('Error saving $extension cover: $e');
       }
     }
     final doc = downloadedPdf;
     if (doc != null) {
       try {
-        pageCount = doc.pages.length;
-        if (doc.pages.isNotEmpty) {
-          final page = doc.pages.first;
-          final pdfImage = await page.render(
-            fullWidth: 300,
-            fullHeight: (300 * page.height / page.width).roundToDouble(),
-          );
-          if (pdfImage != null) {
-            try {
-              final pngBytes = await _encodePng(
-                pdfImage.pixels,
-                pdfImage.width,
-                pdfImage.height,
-              );
-              if (pngBytes != null) {
-                final coversDir = Directory(p.join(appDocDir.path, 'covers'));
-                await coversDir.create(recursive: true);
-                final path = p.join(coversDir.path, '$bookId.png');
-                await File(path).writeAsBytes(pngBytes);
-                coverPath = path;
-              }
-            } finally {
-              pdfImage.dispose();
-            }
-          }
-        }
+        final extracted = await _extractPdfMetadataAndCover(
+          doc,
+          bookId: bookId,
+          appDocDir: appDocDir,
+        );
+        pageCount = extracted.pageCount;
+        coverPath = extracted.coverPath;
       } catch (e) {
         print('Error extracting PDF cover: $e');
       } finally {
@@ -504,8 +481,6 @@ class BooksController extends AsyncNotifier<List<BookDto>> {
         '$bookId.$fallbackExtension',
       );
       final fallbackHeaders = <String, String>{
-        if (book.source == SearchResultSource.anna)
-          'User-Agent': _desktopUserAgent,
         if (book.source == SearchResultSource.zlibrary &&
             ref.read(zLibraryCredentialsProvider)?.cookies.isNotEmpty == true)
           'Cookie': ref
@@ -551,6 +526,79 @@ class BooksController extends AsyncNotifier<List<BookDto>> {
   String _authorMetadata(String value) {
     final author = value.trim();
     return author == 'Unknown Author' ? '' : author;
+  }
+
+  int _estimateReflowablePageCount(ParsedEpub parsed) {
+    final totalChars = parsed.chapters.fold<int>(
+      0,
+      (sum, c) => sum + c.htmlContent.replaceAll(RegExp(r'<[^>]*>'), '').length,
+    );
+    return (totalChars / 1800).ceil().clamp(1, 999999);
+  }
+
+  Future<String?> _saveReflowableCover(
+    ParsedEpub parsed, {
+    required String bookId,
+    required Directory appDocDir,
+    required bool isFb2,
+  }) async {
+    final image = parsed.coverImage;
+    if (image == null) return null;
+    final coversDir = Directory(p.join(appDocDir.path, 'covers'));
+    if (!await coversDir.exists()) {
+      await coversDir.create(recursive: true);
+    }
+    // Sanitized FB2 vector images always begin with a plain SVG tag.
+    final vector =
+        isFb2 &&
+        image.length >= 4 &&
+        image[0] == 0x3c &&
+        image[1] == 0x73 &&
+        image[2] == 0x76 &&
+        image[3] == 0x67;
+    final coverPath = p.join(
+      coversDir.path,
+      '$bookId.${vector ? 'svg' : 'jpg'}',
+    );
+    await File(coverPath).writeAsBytes(image);
+    return coverPath;
+  }
+
+  Future<({int pageCount, String? coverPath})> _extractPdfMetadataAndCover(
+    PdfDocument doc, {
+    required String bookId,
+    required Directory appDocDir,
+  }) async {
+    final pageCount = doc.pages.length;
+    String? coverPath;
+    if (doc.pages.isNotEmpty) {
+      final page = doc.pages.first;
+      final pdfImage = await page.render(
+        fullWidth: 300,
+        fullHeight: (300 * page.height / page.width).roundToDouble(),
+      );
+      if (pdfImage != null) {
+        try {
+          final pngBytes = await _encodePng(
+            pdfImage.pixels,
+            pdfImage.width,
+            pdfImage.height,
+          );
+          if (pngBytes != null) {
+            final coversDir = Directory(p.join(appDocDir.path, 'covers'));
+            if (!await coversDir.exists()) {
+              await coversDir.create(recursive: true);
+            }
+            final path = p.join(coversDir.path, '$bookId.png');
+            await File(path).writeAsBytes(pngBytes);
+            coverPath = path;
+          }
+        } finally {
+          pdfImage.dispose();
+        }
+      }
+    }
+    return (pageCount: pageCount, coverPath: coverPath);
   }
 
   Future<({String? isbn, String? language})> openLibraryHints(
@@ -730,11 +778,15 @@ class BooksController extends AsyncNotifier<List<BookDto>> {
     final organizations = ref.read(bookOrganizationsProvider.notifier);
     final manualReadStatus = ref.read(manuallyReadBookIdsProvider.notifier);
     final favorites = ref.read(favoriteBookIdsProvider.notifier);
+    final statuses = ref.read(bookStatusesProvider.notifier);
+    final collections = ref.read(bookCollectionsProvider.notifier);
     final book = await _repository.getBookById(id);
     await _repository.deleteBook(id);
     state = const AsyncValue.loading();
     state = await AsyncValue.guard(() => _repository.getAllBooks());
     await organizations.removeLabels(id);
+    await statuses.clearBook(id);
+    await collections.removeBookFromAll(id);
     await deleteOpenLibraryCover(id, book?.coverUrl);
     await manualReadStatus.setRead(id, false);
     await favorites.setFavorite(id, false);

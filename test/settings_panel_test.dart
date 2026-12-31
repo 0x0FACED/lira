@@ -9,7 +9,9 @@ import 'package:lira/core/theme/app_theme.dart';
 import 'package:lira/features/settings/data/reader_theme_catalog.dart';
 import 'package:lira/features/settings/data/settings_provider.dart';
 import 'package:lira/features/settings/presentation/settings_panel.dart';
+import 'package:lira/features/settings/presentation/settings_screen.dart';
 import 'package:lira/l10n/app_localizations.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Future<ProviderContainer> _openSettings(
@@ -485,5 +487,32 @@ void main() {
     expect(settings.backgroundColor, 0xFFF3E7D8);
     expect(settings.brightness, 0.7);
     expect(tester.takeException(), isNull);
+  });
+
+  test('formatAppDisplayVersion appends (Preview) only for preview builds', () {
+    final prod = PackageInfo(
+      appName: 'lira',
+      packageName: 'dev.u0xfaced.lira',
+      version: '0.9.4',
+      buildNumber: '29',
+    );
+    final previewByPackage = PackageInfo(
+      appName: 'Lira Preview',
+      packageName: 'dev.u0xfaced.lira.preview',
+      version: '0.9.4',
+      buildNumber: '29',
+    );
+    expect(
+      formatAppDisplayVersion(prod, isPreviewOverride: false),
+      '0.9.4',
+    );
+    expect(
+      formatAppDisplayVersion(prod, isPreviewOverride: true),
+      '0.9.4 (Preview)',
+    );
+    expect(
+      formatAppDisplayVersion(previewByPackage, isPreviewOverride: false),
+      '0.9.4 (Preview)',
+    );
   });
 }

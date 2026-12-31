@@ -17,13 +17,20 @@ import '../../app_update/presentation/app_update_settings_card.dart';
 import '../../books/domain/providers/open_library_preferences.dart';
 import '../../local_sync/presentation/local_sync_screen.dart';
 import '../../search/domain/providers/book_source_clients.dart';
-import '../../search/presentation/anna_access_screen.dart';
 import '../../search/presentation/zlibrary_mirrors_screen.dart';
 
 import '../data/interface_font_scale_provider.dart';
 import 'proxy_settings_card.dart';
 import 'reader_settings_workspace.dart';
 import 'settings_controls.dart';
+
+String formatAppDisplayVersion(
+  PackageInfo info, {
+  bool isPreviewOverride = const bool.fromEnvironment('LIRA_PREVIEW'),
+}) {
+  final isPreview = isPreviewOverride || info.packageName.endsWith('.preview');
+  return isPreview ? '${info.version} (Preview)' : info.version;
+}
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -161,7 +168,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                 builder: (context, snapshot) => ListTile(
                                   leading: const Icon(Icons.info_outline),
                                   title: Text(l10n.version),
-                                  subtitle: Text(snapshot.data?.version ?? '—'),
+                                  subtitle: Text(
+                                    snapshot.data == null
+                                        ? '—'
+                                        : formatAppDisplayVersion(
+                                            snapshot.data!,
+                                          ),
+                                  ),
                                 ),
                               ),
                             ],
@@ -368,14 +381,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       cards: [
         SettingsCard(
           children: [
-            SettingsActionRow(
-              leading: const Icon(Icons.key_outlined),
-              title: Text(l10n.annaSessionTitle),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.of(context).push<void>(
-                MaterialPageRoute(builder: (_) => const AnnaAccessScreen()),
-              ),
-            ),
             SettingsActionRow(
               leading: const Icon(Icons.dns_outlined),
               title: Text(l10n.zLibraryMirrors),

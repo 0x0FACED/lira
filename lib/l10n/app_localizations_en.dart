@@ -1786,4 +1786,101 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get zLibraryLoginErrorDetails => 'Technical details';
+
+  @override
+  String get openExternalBookError => 'Could not open the selected book file.';
+
+  @override
+  String get bookStatusLabel => 'Reading status';
+
+  @override
+  String get bookStatusUnread => 'Not started';
+
+  @override
+  String get bookStatusPlanned => 'Planned';
+
+  @override
+  String get bookStatusReading => 'Reading';
+
+  @override
+  String get bookStatusOnHold => 'On hold';
+
+  @override
+  String get bookStatusCompleted => 'Completed';
+
+  @override
+  String get bookStatusDropped => 'Dropped';
+
+  @override
+  String get bookStatusAndLists => 'Status & lists';
+
+  @override
+  String get bookStatusSaveError => 'Could not update reading status.';
+
+  @override
+  String get bookListsTitle => 'Lists';
+
+  @override
+  String get bookListsEmpty =>
+      'No lists yet. Create one to group books your way.';
+
+  @override
+  String get bookAddToList => 'Add to list';
+
+  @override
+  String get bookCreateList => 'New list';
+
+  @override
+  String get bookCreateListHint => 'List name';
+
+  @override
+  String get bookListRename => 'Rename list';
+
+  @override
+  String get bookListDelete => 'Delete list';
+
+  @override
+  String bookListDeleteConfirm(String name) {
+    return 'Delete list “$name”? Books in your library will stay.';
+  }
+
+  @override
+  String get bookListSaveError => 'Could not update lists.';
+
+  @override
+  String get bookListNameExists => 'A list with this name already exists.';
+
+  @override
+  String get bookNotesAndBookmarks => 'Bookmarks & highlights';
+
+  @override
+  String bookBookmarksCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count bookmarks',
+      one: '1 bookmark',
+      zero: 'No bookmarks',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String bookHighlightsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count highlights',
+      one: '1 highlight',
+      zero: 'No highlights',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get bookNoAnnotationsHint =>
+      'Bookmarks and highlights made while reading will appear here.';
+
+  @override
+  String get libraryClearListFilter => 'Clear list filter';
 }

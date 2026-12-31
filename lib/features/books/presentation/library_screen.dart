@@ -7,8 +7,10 @@ import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_components.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../progress/domain/models/reading_progress_dto.dart';
+import '../../progress/domain/providers/manual_read_status_provider.dart';
 import '../../progress/domain/providers/reading_progress_provider.dart';
 import '../domain/models/book_dto.dart';
+import '../domain/providers/book_lists_provider.dart';
 import '../domain/providers/book_organization_provider.dart';
 import '../domain/providers/books_provider.dart';
 import '../domain/providers/favorite_books_provider.dart';
@@ -25,9 +27,19 @@ class LibraryScreen extends ConsumerStatefulWidget {
   ConsumerState<LibraryScreen> createState() => _LibraryScreenState();
 }
 
-enum _Shelf { all, favorites, reading, unread, finished }
+enum _Shelf {
+  all,
+  favorites,
+  reading,
+  planned,
+  unread,
+  onHold,
+  finished,
+  dropped,
+}
 
 enum _BookAction {
+  statusAndLists,
   exportFile,
   copyFile,
   toggleFavorite,
@@ -41,6 +53,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   final _searchController = TextEditingController();
   String _query = '';
   _Shelf _shelf = _Shelf.all;
+  String? _collectionId;
   String? _format;
   _Label? _label;
 
@@ -58,6 +71,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final progress = ref.watch(libraryReadingProgressProvider);
     final favorites = ref.watch(favoriteBookIdsProvider);
     final organizations = ref.watch(bookOrganizationsProvider);
+    final statuses = ref.watch(bookStatusesProvider);
+    final manualReads = ref.watch(manuallyReadBookIdsProvider);
+    final collections = ref.watch(bookCollectionsProvider);
     final sort = ref.watch(librarySortProvider);
     final listView = ref.watch(libraryListViewProvider);
     final columns = ref.watch(libraryColumnsProvider);
@@ -106,6 +122,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                     l10n,
                     items,
                     organizations,
+                    statuses,
+                    manualReads,
+                    collections,
                     progress,
                     favorites,
                     sort,
@@ -213,6 +232,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     AppLocalizations l10n,
     List<BookDto> books,
     Map<String, BookOrganization> organizations,
+    Map<String, BookReadingStatus> statuses,
+    Set<String> manualReads,
+    List<BookCollection> collections,
     AsyncValue<Map<String, ReadingProgressDto>> progress,
     Set<String> favorites,
     LibrarySort sort, {
@@ -223,7 +245,14 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   }) {
     if (books.isEmpty) {
       return [
-        _controls(context, l10n, sort, gutter: gutter, wide: wide),
+        _controls(
+          context,
+          l10n,
+          sort,
+          gutter: gutter,
+          wide: wide,
+          collections: collections,
+        ),
         _stateSliver(
           AppEmptyState(
             icon: Icons.local_library_outlined,
@@ -238,6 +267,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         if (book.format.trim().isNotEmpty) book.format.trim().toLowerCase(),
     }.toList()..sort();
     final activeFormat = formats.contains(_format) ? _format : null;
+    final activeCollection = collections
+        .where((c) => c.id == _collectionId)
+        .firstOrNull;
     final labels = <_Label, String>{};
     for (final book in books) {
       final organization = organizations[book.id];
@@ -266,6 +298,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         : _visibleBooks(
             books,
             organizations,
+            statuses,
+            manualReads,
+            activeCollection,
             savedProgress ?? const {},
             favorites,
             activeFormat,
@@ -275,6 +310,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final emptyFavorites =
         _shelf == _Shelf.favorites &&
         _query.isEmpty &&
+        activeCollection == null &&
         activeFormat == null &&
         activeLabel == null;
 
@@ -287,6 +323,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         wide: wide,
         formats: formats,
         activeFormat: activeFormat,
+        collections: collections,
+        activeCollection: activeCollection,
         labels: labels,
         activeLabel: activeLabel,
         bookCount: visible?.length,
@@ -348,13 +386,16 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     required bool wide,
     List<String> formats = const [],
     String? activeFormat,
+    List<BookCollection> collections = const [],
+    BookCollection? activeCollection,
     Map<_Label, String> labels = const {},
     _Label? activeLabel,
     int? bookCount,
   }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final hasFilter = activeFormat != null || activeLabel != null;
+    final hasFilter =
+        activeFormat != null || activeLabel != null || activeCollection != null;
     final search = Row(
       spacing: AppSpacing.sm,
       children: [
@@ -385,8 +426,31 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           labelPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
           onSelected: (_) => setState(() => _shelf = shelf),
         ),
+      for (final collection in collections)
+        ChoiceChip(
+          avatar: const Icon(Icons.playlist_play_rounded, size: 16),
+          label: Text(collection.name),
+          selected: activeCollection?.id == collection.id,
+          showCheckmark: false,
+          labelPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+          onSelected: (selected) => setState(() {
+            _collectionId = selected ? collection.id : null;
+          }),
+        ),
     ];
     final filterChips = [
+      if (activeCollection != null)
+        InputChip(
+          avatar: const Icon(Icons.playlist_play_rounded, size: 16),
+          backgroundColor: colors.secondaryContainer,
+          deleteButtonTooltipMessage: l10n.libraryClearListFilter,
+          label: Text(
+            activeCollection.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          onDeleted: () => setState(() => _collectionId = null),
+        ),
       if (activeFormat != null)
         InputChip(
           avatar: const Icon(Icons.description_outlined, size: 16),
@@ -552,6 +616,14 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   ),
                 ],
                 const SizedBox(height: AppSpacing.md),
+                _ListsFilterSection(
+                  selectedCollectionId: _collectionId,
+                  onSelectCollection: (id) {
+                    setState(() => _collectionId = id);
+                    Navigator.pop(sheet);
+                  },
+                ),
+                const SizedBox(height: AppSpacing.md),
                 if (ordered.isEmpty) ...[
                   Text(l10n.libraryLabels, style: text.titleMedium),
                   const SizedBox(height: AppSpacing.sm),
@@ -598,7 +670,12 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final progress = ref
         .read(libraryReadingProgressProvider)
         .valueOrNull?[book.id];
-    final isRead = (progress?.percentage ?? 0) >= 100;
+    final status = effectiveBookReadingStatus(
+      explicitStatus: ref.read(bookStatusesProvider)[book.id],
+      percentage: progress?.percentage ?? 0,
+      isManuallyRead: ref.read(isBookManuallyReadProvider(book.id)),
+    );
+    final isRead = status == BookReadingStatus.completed;
     final isFavorite = ref.read(isBookFavoriteProvider(book.id));
     final markLabel = isRead ? l10n.bookUnmarkRead : l10n.bookMarkRead;
     final favoriteLabel = isFavorite
@@ -630,6 +707,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.playlist_add_outlined),
+                title: Text(l10n.bookStatusAndLists),
+                onTap: () => Navigator.pop(sheet, _BookAction.statusAndLists),
               ),
               ListTile(
                 leading: const Icon(Icons.ios_share_outlined),
@@ -670,6 +752,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     );
     if (!mounted) return;
     switch (action) {
+      case _BookAction.statusAndLists:
+        await showBookStatusAndListsSheet(context, book);
       case _BookAction.exportFile:
         await exportBook(context, book, shareOrigin: origin);
       case _BookAction.copyFile:
@@ -696,6 +780,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   List<BookDto> _visibleBooks(
     List<BookDto> books,
     Map<String, BookOrganization> organizations,
+    Map<String, BookReadingStatus> statuses,
+    Set<String> manualReads,
+    BookCollection? activeCollection,
     Map<String, ReadingProgressDto> progress,
     Set<String> favorites,
     String? format,
@@ -705,15 +792,26 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final visible = <BookDto>[];
     for (final book in books) {
       final percentage = progress[book.id]?.percentage ?? 0;
-      final isRead = percentage >= 100;
+      final status = effectiveBookReadingStatus(
+        explicitStatus: statuses[book.id],
+        percentage: percentage,
+        isManuallyRead: manualReads.contains(book.id),
+      );
       if (!switch (_shelf) {
         _Shelf.all => true,
         _Shelf.favorites => favorites.contains(book.id),
-        _Shelf.reading => !isRead && percentage > 0,
-        _Shelf.unread => !isRead && percentage <= 0,
-        _Shelf.finished => isRead,
+        _Shelf.reading => status == BookReadingStatus.reading,
+        _Shelf.planned => status == BookReadingStatus.planned,
+        _Shelf.unread => status == BookReadingStatus.unread,
+        _Shelf.onHold => status == BookReadingStatus.onHold,
+        _Shelf.finished => status == BookReadingStatus.completed,
+        _Shelf.dropped => status == BookReadingStatus.dropped,
       })
         continue;
+      if (activeCollection != null &&
+          !activeCollection.bookIds.contains(book.id)) {
+        continue;
+      }
       if (format != null && book.format.trim().toLowerCase() != format) {
         continue;
       }
@@ -841,6 +939,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     setState(() {
       _query = '';
       _shelf = _Shelf.all;
+      _collectionId = null;
       _format = null;
       _label = null;
     });
@@ -881,8 +980,11 @@ String _shelfTitle(_Shelf shelf, AppLocalizations l10n) => switch (shelf) {
   _Shelf.all => l10n.libraryAllBooks,
   _Shelf.favorites => l10n.libraryFavorites,
   _Shelf.reading => l10n.libraryInProgress,
+  _Shelf.planned => l10n.bookStatusPlanned,
   _Shelf.unread => l10n.libraryUnread,
+  _Shelf.onHold => l10n.bookStatusOnHold,
   _Shelf.finished => l10n.libraryFinished,
+  _Shelf.dropped => l10n.bookStatusDropped,
 };
 
 String _sortTitle(LibrarySort sort, AppLocalizations l10n) => switch (sort) {
@@ -892,3 +994,176 @@ String _sortTitle(LibrarySort sort, AppLocalizations l10n) => switch (sort) {
   LibrarySort.title => l10n.librarySortTitle,
   LibrarySort.author => l10n.librarySortAuthor,
 };
+
+class _ListsFilterSection extends ConsumerWidget {
+  const _ListsFilterSection({
+    required this.selectedCollectionId,
+    required this.onSelectCollection,
+  });
+
+  final String? selectedCollectionId;
+  final ValueChanged<String?> onSelectCollection;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final collections = ref.watch(bookCollectionsProvider);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                l10n.bookListsTitle,
+                style: theme.textTheme.titleMedium,
+              ),
+            ),
+            TextButton.icon(
+              onPressed: () async {
+                final name = await promptBookListName(
+                  context,
+                  title: l10n.bookCreateList,
+                );
+                if (name == null || !context.mounted) return;
+                try {
+                  await ref
+                      .read(bookCollectionsProvider.notifier)
+                      .createCollection(name);
+                } catch (_) {
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(l10n.bookListSaveError)),
+                  );
+                }
+              },
+              icon: const Icon(Icons.add, size: 18),
+              label: Text(l10n.bookCreateList),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        if (collections.isEmpty)
+          Text(
+            l10n.bookListsEmpty,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          )
+        else
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
+            children: [
+              for (final collection in collections)
+                InputChip(
+                  avatar: const Icon(Icons.playlist_play_rounded, size: 16),
+                  label: Text('${collection.name} (${collection.bookIds.length})'),
+                  selected: collection.id == selectedCollectionId,
+                  onPressed: () => onSelectCollection(
+                    collection.id == selectedCollectionId ? null : collection.id,
+                  ),
+                  deleteIcon: const Icon(Icons.more_horiz, size: 16),
+                  onDeleted: () => _manageCollection(context, ref, collection),
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  Future<void> _manageCollection(
+    BuildContext context,
+    WidgetRef ref,
+    BookCollection collection,
+  ) async {
+    final l10n = AppLocalizations.of(context)!;
+    final action = await showAppDialog<String>(
+      context: context,
+      builder: (dialog) => SimpleDialog(
+        title: Text(collection.name),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(dialog, 'rename'),
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.edit_outlined),
+              title: Text(l10n.bookListRename),
+            ),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(dialog, 'delete'),
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(
+                Icons.delete_outline,
+                color: Theme.of(dialog).colorScheme.error,
+              ),
+              title: Text(
+                l10n.bookListDelete,
+                style: TextStyle(color: Theme.of(dialog).colorScheme.error),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (!context.mounted || action == null) return;
+    if (action == 'rename') {
+      final renamed = await promptBookListName(
+        context,
+        title: l10n.bookListRename,
+        initialValue: collection.name,
+      );
+      if (renamed == null || !context.mounted) return;
+      try {
+        await ref
+            .read(bookCollectionsProvider.notifier)
+            .renameCollection(collection.id, renamed);
+      } on FormatException {
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l10n.bookListNameExists)),
+        );
+      } catch (_) {
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l10n.bookListSaveError)),
+        );
+      }
+    } else if (action == 'delete') {
+      final confirmed = await showAppDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          scrollable: true,
+          title: Text(l10n.bookListDelete),
+          content: Text(l10n.bookListDeleteConfirm(collection.name)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: Text(l10n.cancel),
+            ),
+            TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: Theme.of(dialog).colorScheme.error,
+              ),
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(l10n.delete),
+            ),
+          ],
+        ),
+      );
+      if (confirmed == true && context.mounted) {
+        if (selectedCollectionId == collection.id) {
+          onSelectCollection(null);
+        }
+        await ref
+            .read(bookCollectionsProvider.notifier)
+            .deleteCollection(collection.id);
+      }
+    }
+  }
+}

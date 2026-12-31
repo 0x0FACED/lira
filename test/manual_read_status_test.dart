@@ -7,6 +7,7 @@ import 'package:lira/core/database/app_database.dart';
 import 'package:lira/core/di/injection.dart';
 import 'package:lira/features/books/data/repositories/books_local_repository.dart';
 import 'package:lira/features/books/domain/models/book_dto.dart';
+import 'package:lira/features/books/domain/providers/book_lists_provider.dart';
 import 'package:lira/features/books/domain/providers/book_organization_provider.dart';
 import 'package:lira/features/books/domain/providers/books_provider.dart';
 import 'package:lira/features/books/domain/providers/favorite_books_provider.dart';
@@ -22,6 +23,8 @@ void main() {
     final marks = ManualReadStatusNotifier(prefs);
     final organizations = BookOrganizationsNotifier(prefs);
     final favorites = FavoriteBooksNotifier(prefs);
+    final statuses = BookStatusesNotifier(prefs);
+    final collections = BookCollectionsNotifier(prefs);
     final database = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(database.close);
     final books = BooksLocalRepository(database);
@@ -32,6 +35,8 @@ void main() {
         manuallyReadBookIdsProvider.overrideWith((ref) => marks),
         bookOrganizationsProvider.overrideWith((ref) => organizations),
         favoriteBookIdsProvider.overrideWith((ref) => favorites),
+        bookStatusesProvider.overrideWith((ref) => statuses),
+        bookCollectionsProvider.overrideWith((ref) => collections),
       ],
     );
     addTearDown(container.dispose);

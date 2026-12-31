@@ -12,6 +12,8 @@ import 'core/theme/app_tokens.dart';
 import 'core/providers/preferences_provider.dart';
 import 'core/network/proxy_http_overrides.dart';
 import 'core/widgets/app_text_scaling.dart';
+import 'features/auth/domain/providers/auth_provider.dart';
+import 'features/books/domain/incoming_file_handler.dart';
 import 'features/settings/data/reader_font_catalog.dart';
 import 'features/settings/data/settings_provider.dart' show sharedPrefs;
 
@@ -51,14 +53,40 @@ void main() async {
   );
 }
 
-class LiraApp extends ConsumerWidget {
+class LiraApp extends ConsumerStatefulWidget {
   const LiraApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<LiraApp> createState() => _LiraAppState();
+}
+
+class _LiraAppState extends ConsumerState<LiraApp> {
+  final _messengerKey = GlobalKey<ScaffoldMessengerState>();
+  late final IncomingFileCoordinator _incomingFiles;
+
+  @override
+  void initState() {
+    super.initState();
+    _incomingFiles = IncomingFileCoordinator(
+      ref: ref,
+      messengerKey: _messengerKey,
+    )..start();
+  }
+
+  @override
+  void dispose() {
+    _incomingFiles.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     // Update synchronously on provider changes, not on the next widget frame.
     ref.listen<Socks5Config>(socks5ConfigProvider, (_, config) {
       updateGlobalProxyConfig(config);
+    });
+    ref.listen<AuthState>(authProvider, (_, auth) {
+      _incomingFiles.onAuthChanged(auth);
     });
     updateGlobalProxyConfig(ref.read(socks5ConfigProvider));
     final router = ref.watch(appRouterProvider);
@@ -67,6 +95,7 @@ class LiraApp extends ConsumerWidget {
 
     return MaterialApp.router(
       title: 'Lira',
+      scaffoldMessengerKey: _messengerKey,
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
       themeMode: themeMode,

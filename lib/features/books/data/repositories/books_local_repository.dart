@@ -105,6 +105,17 @@ class BooksLocalRepository {
     return entry == null ? null : _toDto(entry);
   }
 
+  Future<BookDto?> getSavedBookByContentHash(String hash) async {
+    final entry =
+        await (_db.select(_db.books)
+              ..where(
+                (t) => t.contentHash.equals(hash) & t.isSaved.equals(true),
+              )
+              ..limit(1))
+            .getSingleOrNull();
+    return entry == null ? null : _toDto(entry);
+  }
+
   BookDto _toDto(BookEntity entry) => BookDto(
     id: entry.id,
     title: entry.title,

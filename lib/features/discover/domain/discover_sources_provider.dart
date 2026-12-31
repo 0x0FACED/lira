@@ -39,14 +39,12 @@ class DiscoverSourcesNotifier extends StateNotifier<List<String>> {
   static List<String> _load(SharedPreferences prefs) {
     final saved = prefs.getStringList(storageKey);
     if (saved != null) return List.unmodifiable(saved.toSet());
-    final legacy = prefs.getString('pref_search_source');
-    return List.unmodifiable([
+    return const [
       DiscoverSourceIds.cloudflare,
       DiscoverSourceIds.github,
       DiscoverSourceIds.rfc,
-      if (legacy != 'zlibrary') DiscoverSourceIds.anna,
-      if (legacy == 'zlibrary' || legacy == 'both') DiscoverSourceIds.zlibrary,
-    ]);
+      DiscoverSourceIds.zlibrary,
+    ];
   }
 
   Future<void> setEnabled(String id, bool enabled) {

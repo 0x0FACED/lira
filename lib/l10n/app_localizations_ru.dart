@@ -1794,4 +1794,106 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get zLibraryLoginErrorDetails => 'Технические подробности';
+
+  @override
+  String get openExternalBookError =>
+      'Не удалось открыть выбранный файл книги.';
+
+  @override
+  String get bookStatusLabel => 'Статус чтения';
+
+  @override
+  String get bookStatusUnread => 'Не начата';
+
+  @override
+  String get bookStatusPlanned => 'В планах';
+
+  @override
+  String get bookStatusReading => 'Читаю';
+
+  @override
+  String get bookStatusOnHold => 'Отложено';
+
+  @override
+  String get bookStatusCompleted => 'Прочитано';
+
+  @override
+  String get bookStatusDropped => 'Брошено';
+
+  @override
+  String get bookStatusAndLists => 'Статус и списки';
+
+  @override
+  String get bookStatusSaveError => 'Не удалось обновить статус чтения.';
+
+  @override
+  String get bookListsTitle => 'Списки';
+
+  @override
+  String get bookListsEmpty =>
+      'Списков пока нет. Создайте свой, чтобы собирать подборки книг.';
+
+  @override
+  String get bookAddToList => 'Добавить в список';
+
+  @override
+  String get bookCreateList => 'Новый список';
+
+  @override
+  String get bookCreateListHint => 'Название списка';
+
+  @override
+  String get bookListRename => 'Переименовать список';
+
+  @override
+  String get bookListDelete => 'Удалить список';
+
+  @override
+  String bookListDeleteConfirm(String name) {
+    return 'Удалить список «$name»? Книги останутся в библиотеке.';
+  }
+
+  @override
+  String get bookListSaveError => 'Не удалось обновить списки.';
+
+  @override
+  String get bookListNameExists => 'Список с таким названием уже существует.';
+
+  @override
+  String get bookNotesAndBookmarks => 'Закладки и выделения';
+
+  @override
+  String bookBookmarksCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count закладки',
+      many: '$count закладок',
+      few: '$count закладки',
+      one: '$count закладка',
+      zero: 'Нет закладок',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String bookHighlightsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count выделения',
+      many: '$count выделений',
+      few: '$count выделения',
+      one: '$count выделение',
+      zero: 'Нет выделений',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get bookNoAnnotationsHint =>
+      'Закладки и выделения, сделанные во время чтения, появятся здесь.';
+
+  @override
+  String get libraryClearListFilter => 'Сбросить фильтр по списку';
 }

@@ -269,6 +269,75 @@ void main() {
         }
       });
     }
+
+    test(
+      'imports an FB2 book whose Android picker copy was renamed to .bin',
+      () async {
+        final bytes = utf8.encode(fictionBook);
+        final file = await File(
+          '${directory.path}/Thinking Fast and Slow.bin',
+        ).writeAsBytes(bytes);
+        FileSelectorPlatform.instance = _SelectedBook(file.path);
+        await container.read(booksControllerProvider.notifier).importBook();
+        final imported = container
+            .read(booksControllerProvider)
+            .requireValue
+            .single;
+        expect(imported.format, 'fb2');
+        expect(imported.fileUrl, endsWith('.fb2'));
+        expect(imported.title, 'Offline stories');
+      },
+    );
+
+    test(
+      'imports a zipped FB2 whose Android picker copy was renamed to .bin',
+      () async {
+        final bytes = zip({'book.fb2': fictionBook});
+        final file = await File(
+          '${directory.path}/archive.bin',
+        ).writeAsBytes(bytes);
+        FileSelectorPlatform.instance = _SelectedBook(file.path);
+        await container.read(booksControllerProvider.notifier).importBook();
+        final imported = container
+            .read(booksControllerProvider)
+            .requireValue
+            .single;
+        expect(imported.format, 'fb2.zip');
+        expect(imported.fileUrl, endsWith('.fb2.zip'));
+      },
+    );
+
+    test(
+      'rejects an arbitrary .bin file that does not contain a supported book',
+      () async {
+        final file = await File(
+          '${directory.path}/payload.bin',
+        ).writeAsBytes([0, 1, 2, 3, 4]);
+        FileSelectorPlatform.instance = _SelectedBook(file.path);
+        await expectLater(
+          container.read(booksControllerProvider.notifier).importBook(),
+          throwsA(isA<UnsupportedError>()),
+        );
+        expect(container.read(booksControllerProvider).requireValue, isEmpty);
+      },
+    );
+
+    test(
+      'importExternalBook reuses existing library entry when content hash matches',
+      () async {
+        final file = await File(
+          '${directory.path}/external.fb2',
+        ).writeAsBytes(utf8.encode(fictionBook));
+        final controller = container.read(booksControllerProvider.notifier);
+        final first = await controller.importExternalBook(path: file.path);
+        final second = await controller.importExternalBook(path: file.path);
+        expect(second.id, first.id);
+        expect(
+          container.read(booksControllerProvider).requireValue,
+          hasLength(1),
+        );
+      },
+    );
   });
 
   test(

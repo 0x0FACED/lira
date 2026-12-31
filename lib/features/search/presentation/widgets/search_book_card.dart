@@ -17,8 +17,7 @@ class SearchBookCard extends ConsumerWidget {
 
   const SearchBookCard({super.key, required this.book});
 
-  static String _sourceName(SearchResultItem book) =>
-      book.source == SearchResultSource.anna ? "Anna's" : 'Z-Lib';
+  static String _sourceName(SearchResultItem book) => 'Z-Lib';
 
   static int metadataCharacterCount(SearchResultItem book) =>
       book.format.length +
@@ -83,7 +82,6 @@ class SearchBookCard extends ConsumerWidget {
       downloadNotifierProvider.select((progress) => progress[book.id]),
     );
     final isDownloading = downloadProgress != null;
-    final isAnna = book.source == SearchResultSource.anna;
     final action = AppStateTransition(
       child: isDownloading
           ? Row(
@@ -149,12 +147,6 @@ class SearchBookCard extends ConsumerWidget {
                       book.imgUrl,
                       fit: BoxFit.cover,
                       alignment: Alignment.topCenter,
-                      headers: isAnna
-                          ? const {
-                              'User-Agent':
-                                  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-                            }
-                          : null,
                       errorBuilder: (context, error, stackTrace) =>
                           _buildFallbackCover(author),
                     )

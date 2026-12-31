@@ -10,11 +10,10 @@ import '../../books/presentation/widgets/responsive_grid_delegate.dart';
 import '../../discover/domain/discover_source.dart';
 import '../domain/models/search_result_item.dart';
 import '../domain/providers/search_provider.dart';
-import 'anna_access_screen.dart';
 import 'zlibrary_mirrors_screen.dart';
 import 'widgets/search_book_card.dart';
 
-enum _FormatFilter { all, epub, pdf }
+enum _FormatFilter { all, epub, pdf, fb2 }
 
 enum _SortOrder { relevance, titleAsc, titleDesc, authorAsc }
 
@@ -42,13 +41,12 @@ class _BookSearchResultsState extends ConsumerState<BookSearchResults> {
   }
 
   List<SearchResultItem> _filter(List<SearchResultItem> books) {
-    final result = books
-        .where(
-          (book) =>
-              _format == _FormatFilter.all ||
-              book.format.toLowerCase() == _format.name,
-        )
-        .toList();
+    final result = books.where((book) {
+      if (_format == _FormatFilter.all) return true;
+      final fmt = book.format.toLowerCase();
+      return fmt == _format.name ||
+          (_format == _FormatFilter.fb2 && fmt == 'fb2.zip');
+    }).toList();
     switch (_sort) {
       case _SortOrder.relevance:
         break;
@@ -318,13 +316,6 @@ class _BookSearchResultsState extends ConsumerState<BookSearchResults> {
           icon: const Icon(Icons.refresh_rounded),
           label: Text(l10n.searchRetry),
         ),
-        if (failedKinds.contains(DiscoverSourceKind.anna))
-          TextButton(
-            onPressed: () => Navigator.of(context).push<void>(
-              MaterialPageRoute(builder: (_) => const AnnaAccessScreen()),
-            ),
-            child: Text(l10n.annaSessionTitle),
-          ),
         if (failedKinds.contains(DiscoverSourceKind.zlibrary))
           TextButton(
             onPressed: () => Navigator.of(context).push<void>(

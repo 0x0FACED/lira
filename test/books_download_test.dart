@@ -269,4 +269,36 @@ void main() {
     },
     skip: modulePath == null,
   );
+
+  test(
+    'downloads and imports an FB2 book with embedded cover',
+    () async {
+      final png = base64Encode(
+        base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg==',
+        ),
+      );
+      final fb2 = '''
+<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0"
+ xmlns:l="http://www.w3.org/1999/xlink">
+ <description><title-info><book-title>Downloaded FB2</book-title>
+  <author><first-name>Jane</first-name><last-name>Doe</last-name></author>
+  <coverpage><image l:href="#cover"/></coverpage></title-info></description>
+ <body><section><title><p>Ch 1</p></title><p>Hello FB2 reader.</p></section></body>
+ <binary id="cover" content-type="image/png">$png</binary>
+</FictionBook>''';
+      responses['/file'] = (
+        bytes: utf8.encode(fb2),
+        type: 'application/x-fictionbook+xml',
+      );
+      await container
+          .read(booksControllerProvider.notifier)
+          .downloadAndImportBook(book('fb2'));
+      final saved = (await repository.getAllBooks()).single;
+      expect(saved.format, 'fb2');
+      expect(saved.fileUrl, endsWith('.fb2'));
+      expect(saved.pageCount, 1);
+      expect(File(saved.coverUrl!).existsSync(), isTrue);
+    },
+  );
 }

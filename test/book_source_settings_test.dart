@@ -1,22 +1,21 @@
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:lira/features/discover/domain/discover_source.dart';
 import 'package:lira/features/discover/domain/discover_sources_provider.dart';
-import 'package:lira/features/search/data/anna_archive_client.dart';
 import 'package:lira/features/search/domain/models/search_result_item.dart';
-import 'package:lira/features/search/domain/providers/anna_access_provider.dart';
 import 'package:lira/features/search/domain/providers/book_source_clients.dart';
 import 'package:lira/features/search/domain/providers/download_provider.dart';
 import 'package:lira/features/search/domain/providers/search_provider.dart';
 import 'package:lira/features/search/domain/providers/zlibrary_mirrors_provider.dart';
-import 'package:lira/features/search/presentation/anna_access_screen.dart';
 import 'package:lira/features/search/presentation/book_search_results.dart';
 import 'package:lira/features/search/presentation/widgets/search_book_card.dart';
 import 'package:lira/features/search/presentation/zlibrary_mirrors_screen.dart';
 import 'package:lira/l10n/app_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:zlibrary_api/zlibrary_api.dart';
 
 const _searchBook = SearchResultItem(
   id: 'first',
@@ -25,7 +24,7 @@ const _searchBook = SearchResultItem(
   format: 'epub',
   size: '1 MB',
   imgUrl: '',
-  source: SearchResultSource.anna,
+  source: SearchResultSource.zlibrary,
   originalObject: null,
 );
 
@@ -73,74 +72,22 @@ void main() {
   });
 
   test(
-    'Anna browser session stays pinned to its approved origin and can be removed',
-    () async {
-      SharedPreferences.setMockInitialValues({});
-      final prefs = await SharedPreferences.getInstance();
-      final notifier = AnnaAccessNotifier(prefs);
-      addTearDown(notifier.dispose);
-      await notifier.setSession(
-        AnnaAccessSession(
-          origin: 'https://annas-archive.gd',
-          cookieHeader: 'Cookie: verification=opaque==; preference=one',
-          userAgent: 'Test browser',
-        ),
-      );
-      final reopened = AnnaAccessNotifier(prefs);
-      addTearDown(reopened.dispose);
-      expect(reopened.state?.origin, 'https://annas-archive.gd');
-      expect(reopened.state?.cookies, {
-        'verification': 'opaque==',
-        'preference': 'one',
-      });
-      expect(
-        () => AnnaAccessSession(
-          origin: 'https://unapproved.example',
-          cookieHeader: 'session=secret',
-          userAgent: 'Test browser',
-        ),
-        throwsFormatException,
-      );
-      expect(
-        () => AnnaAccessSession(
-          origin: 'https://annas-archive.gd',
-          cookieHeader: 'session=x\r\nInjected: value',
-          userAgent: 'Test browser',
-        ),
-        throwsFormatException,
-      );
-      await reopened.setSession(null);
-      final cleared = AnnaAccessNotifier(prefs);
-      addTearDown(cleared.dispose);
-      expect(cleared.state, isNull);
-    },
-  );
-  test(
     'a failed participating source retains its identity and original error',
     () async {
       final source = discoverSourceCatalog.singleWhere(
-        (source) => source.id == DiscoverSourceIds.anna,
+        (source) => source.id == DiscoverSourceIds.zlibrary,
       );
-      final dio = Dio();
-      dio.interceptors.add(
-        InterceptorsWrapper(
-          onRequest: (options, handler) => handler.reject(
-            DioException(
-              requestOptions: options,
-              error: StateError('offline fixture'),
-            ),
-          ),
+      final api = ZLibraryApi(
+        mirrors: const ['https://z-library.test'],
+        client: MockClient(
+          (_) async => http.Response('Access Denied', 517),
         ),
       );
-      final client = AnnaArchiveClient(
-        dio: dio,
-        mirrors: const ['https://annas-archive.gd'],
-      );
-      addTearDown(client.close);
+      addTearDown(api.close);
       final container = ProviderContainer(
         overrides: [
           enabledDiscoverSourcesProvider.overrideWithValue([source]),
-          annaArchiveClientProvider.overrideWithValue(client),
+          zLibraryApiProvider.overrideWithValue(api),
         ],
       );
       addTearDown(container.dispose);
@@ -152,26 +99,23 @@ void main() {
       expect(result.books, isEmpty);
       expect(result.failures, hasLength(1));
       expect(result.failures.single.source, same(source));
-      expect(result.failures.single.error, isA<AnnaArchiveException>());
+      expect(result.failures.single.error, isA<ZLibraryException>());
     },
   );
 
   for (final language in ['en', 'ru']) {
     for (final partial in [false, true]) {
       testWidgets(
-        '$language ${partial ? 'partial' : 'global'} failure recovers only the failed source',
+        '$language ${partial ? 'partial' : 'global'} failure recovers the failed Z-Library source',
         (tester) async {
           SharedPreferences.setMockInitialValues({});
           final prefs = await SharedPreferences.getInstance();
           final source = discoverSourceCatalog.singleWhere(
-            (source) =>
-                source.id ==
-                (partial ? DiscoverSourceIds.zlibrary : DiscoverSourceIds.anna),
+            (source) => source.id == DiscoverSourceIds.zlibrary,
           );
           var attempts = 0;
           final container = ProviderContainer(
             overrides: [
-              annaAccessPreferencesProvider.overrideWithValue(prefs),
               zLibraryMirrorPreferencesProvider.overrideWithValue(prefs),
               bookSearchProvider((query: 'books', sourceId: null)).overrideWith(
                 (ref) async {
@@ -208,32 +152,16 @@ void main() {
           )!;
           final recovery = find.widgetWithText(
             TextButton,
-            partial ? l10n.zLibraryMirrors : l10n.annaSessionTitle,
+            l10n.zLibraryMirrors,
           );
           expect(recovery, findsOneWidget);
-          expect(
-            find.widgetWithText(
-              TextButton,
-              partial ? l10n.annaSessionTitle : l10n.zLibraryMirrors,
-            ),
-            findsNothing,
-          );
           expect(find.textContaining('transport fixture'), findsNothing);
 
           await tester.tap(recovery);
           await tester.pumpAndSettle();
-          expect(
-            partial
-                ? find.byType(ZLibraryMirrorsScreen)
-                : find.byType(AnnaAccessScreen),
-            findsOneWidget,
-          );
+          expect(find.byType(ZLibraryMirrorsScreen), findsOneWidget);
           Navigator.of(
-            tester.element(
-              partial
-                  ? find.byType(ZLibraryMirrorsScreen)
-                  : find.byType(AnnaAccessScreen),
-            ),
+            tester.element(find.byType(ZLibraryMirrorsScreen)),
           ).pop();
           await tester.pumpAndSettle();
           await tester.tap(find.text(l10n.searchRetry));
@@ -302,7 +230,7 @@ void main() {
         tester.getTopLeft(find.text(l10n.bookAuthorUnknown).last).dy,
       );
       expect(
-        tester.getTopLeft(find.text("EPUB · Anna's · 1 MB")).dy,
+        tester.getTopLeft(find.text('EPUB · Z-Lib · 1 MB')).dy,
         tester.getTopLeft(find.text('PDF · Z-Lib · 10 MB')).dy,
       );
       final before = tester.getTopLeft(firstTitle);
@@ -318,4 +246,46 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('FB2 filter chip shows FB2 and FB2.ZIP search results', (
+    tester,
+  ) async {
+    const fb2 = SearchResultItem(
+      id: 'fb2-1',
+      title: 'Thinking, Fast and Slow',
+      author: 'Daniel Kahneman',
+      format: 'fb2',
+      size: '2.7 MB',
+      imgUrl: '',
+      source: SearchResultSource.zlibrary,
+      originalObject: null,
+    );
+    final container = ProviderContainer(
+      overrides: [
+        bookSearchProvider((
+          query: 'kahneman',
+          sourceId: null,
+        )).overrideWith((ref) async => const BookSearchResult(books: [_searchBook, fb2])),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: BookSearchResults(query: 'kahneman')),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Short title'), findsWidgets);
+    expect(find.text('Thinking, Fast and Slow'), findsWidgets);
+
+    await tester.tap(find.widgetWithText(ChoiceChip, 'FB2'));
+    await tester.pumpAndSettle();
+    expect(find.text('Short title'), findsNothing);
+    expect(find.text('Thinking, Fast and Slow'), findsWidgets);
+  });
 }

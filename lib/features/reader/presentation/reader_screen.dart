@@ -15,6 +15,7 @@ import '../../../core/widgets/app_components.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../books/domain/models/book_dto.dart';
 import '../../books/domain/book_format.dart';
+import '../../books/domain/providers/book_lists_provider.dart';
 import '../../bookmarks/domain/models/bookmark_dto.dart';
 import '../../books/presentation/book_page_progress.dart' show bookPageProgress;
 import '../../bookmarks/domain/providers/bookmarks_provider.dart';
@@ -170,6 +171,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       }
       _engine = engine;
       _search = ReaderSearchController(engine)..addListener(_onSearchChanged);
+      _syncBookStatusForProgress(0.01);
       return engine;
     } catch (_) {
       engine?.dispose();
@@ -1065,6 +1067,19 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         percentage: value,
       ),
     );
+    _syncBookStatusForProgress(value);
+  }
+
+  void _syncBookStatusForProgress(double percentage) {
+    try {
+      unawaited(
+        ref
+            .read(bookStatusesProvider.notifier)
+            .syncProgressTransition(widget.book.id, percentage),
+      );
+    } catch (_) {
+      // SharedPreferences is unavailable in isolated reader widget tests.
+    }
   }
 
   List<Map<String, dynamic>> _buildHighlightsData(

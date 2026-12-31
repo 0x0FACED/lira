@@ -1,6 +1,6 @@
 enum DiscoverCategory { books, blogs, documents }
 
-enum DiscoverSourceKind { anna, zlibrary, rss, rfc }
+enum DiscoverSourceKind { zlibrary, rss, rfc }
 
 enum DiscoverTopic {
   technology,
@@ -15,7 +15,6 @@ enum DiscoverTopic {
 enum DiscoverSourceLanguage { russian, english, multilingual }
 
 abstract final class DiscoverSourceIds {
-  static const anna = 'anna';
   static const zlibrary = 'zlibrary';
   static const cloudflare = 'cloudflare';
   static const github = 'github-engineering';
@@ -98,25 +97,6 @@ const discoverSourceCatalog = <DiscoverSource>[
     homeUrl: 'https://www.rfc-editor.org/',
   ),
   DiscoverSource(
-    id: DiscoverSourceIds.anna,
-    name: "Anna’s Archive",
-    kind: DiscoverSourceKind.anna,
-    category: DiscoverCategory.books,
-    topics: {
-      DiscoverTopic.technology,
-      DiscoverTopic.economics,
-      DiscoverTopic.nature,
-      DiscoverTopic.history,
-      DiscoverTopic.culture,
-      DiscoverTopic.psychology,
-      DiscoverTopic.science,
-    },
-    language: DiscoverSourceLanguage.multilingual,
-    descriptionEn: 'Search for EPUB and PDF books',
-    descriptionRu: 'Поиск книг в EPUB и PDF',
-    homeUrl: 'https://annas-archive.org/',
-  ),
-  DiscoverSource(
     id: DiscoverSourceIds.zlibrary,
     name: 'Z-Library',
     kind: DiscoverSourceKind.zlibrary,
@@ -131,9 +111,9 @@ const discoverSourceCatalog = <DiscoverSource>[
       DiscoverTopic.science,
     },
     language: DiscoverSourceLanguage.multilingual,
-    descriptionEn: 'Search for EPUB and PDF books; sign-in may be required',
-    descriptionRu: 'Поиск книг в EPUB и PDF; может потребоваться вход',
-    homeUrl: 'https://z-library.sk/',
+    descriptionEn: 'Search for EPUB, PDF and FB2 books; sign-in may be required',
+    descriptionRu: 'Поиск книг в EPUB, PDF и FB2; может потребоваться вход',
+    homeUrl: 'https://z-library.ec/',
   ),
   DiscoverSource(
     id: DiscoverSourceIds.batrachospermum,

@@ -42,14 +42,10 @@ final bookSearchProvider = FutureProvider.autoDispose
           try {
             final List<SearchResultItem> books;
             switch (source.kind) {
-              case DiscoverSourceKind.anna:
-                books = await ref
-                    .watch(annaArchiveClientProvider)
-                    .search(query);
               case DiscoverSourceKind.zlibrary:
                 final response = await ref
                     .watch(zLibraryApiProvider)
-                    .search(query: query, extensions: ['epub', 'pdf']);
+                    .search(query: query, extensions: ['epub', 'pdf', 'fb2']);
                 books = response
                     .map(SearchResultItem.fromZLibraryBook)
                     .toList();

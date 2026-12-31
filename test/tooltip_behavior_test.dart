@@ -50,7 +50,7 @@ void main() {
     format: 'epub',
     size: '1 MB',
     imgUrl: '',
-    source: SearchResultSource.anna,
+    source: SearchResultSource.zlibrary,
     originalObject: null,
   );
 

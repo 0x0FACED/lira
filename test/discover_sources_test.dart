@@ -5,18 +5,16 @@ import 'package:lira/features/discover/domain/discover_sources_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  test('migration retains the previously selected book sources', () async {
-    SharedPreferences.setMockInitialValues({'pref_search_source': 'zlibrary'});
+  test('fresh installs enable Z-Library by default and persist removals', () async {
+    SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final notifier = DiscoverSourcesNotifier(prefs);
     addTearDown(notifier.dispose);
     expect(notifier.state, contains(DiscoverSourceIds.zlibrary));
-    expect(notifier.state, isNot(contains(DiscoverSourceIds.anna)));
     await notifier.setEnabled(DiscoverSourceIds.cloudflare, false);
     final reopened = DiscoverSourcesNotifier(prefs);
     addTearDown(reopened.dispose);
     expect(reopened.state, contains(DiscoverSourceIds.zlibrary));
-    expect(reopened.state, isNot(contains(DiscoverSourceIds.anna)));
     expect(reopened.state, isNot(contains(DiscoverSourceIds.cloudflare)));
   });
 
@@ -95,7 +93,7 @@ void main() {
     final saved = [
       DiscoverSourceIds.github,
       'unknown-source',
-      DiscoverSourceIds.anna,
+      DiscoverSourceIds.zlibrary,
     ];
     SharedPreferences.setMockInitialValues({
       DiscoverSourcesNotifier.storageKey: saved,
@@ -108,7 +106,7 @@ void main() {
     expect(container.read(selectedDiscoverSourcesProvider), saved);
     expect(
       container.read(enabledDiscoverSourcesProvider).map((source) => source.id),
-      [DiscoverSourceIds.github, DiscoverSourceIds.anna],
+      [DiscoverSourceIds.github, DiscoverSourceIds.zlibrary],
     );
 
     final additions = [

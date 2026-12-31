@@ -4,13 +4,21 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' show DateFormat, NumberFormat;
 
+import '../../../core/di/injection.dart';
 import '../../../core/formatters.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_components.dart';
 import '../../../l10n/app_localizations.dart';
+import '../../bookmarks/data/repositories/bookmarks_local_repository.dart';
+import '../../bookmarks/domain/models/bookmark_dto.dart';
+import '../../bookmarks/domain/providers/bookmarks_provider.dart';
+import '../../highlights/data/repositories/highlights_local_repository.dart';
+import '../../highlights/domain/models/highlight_dto.dart';
+import '../../highlights/domain/providers/highlights_provider.dart';
 import '../../progress/domain/providers/reading_progress_provider.dart';
 import '../domain/book_format.dart';
 import '../domain/models/book_dto.dart';
+import '../domain/providers/book_lists_provider.dart';
 import '../domain/providers/book_organization_provider.dart'
     show
         BookOrganization,
@@ -337,6 +345,8 @@ class _BookDetailScreenState extends ConsumerState<BookDetailScreen> {
                           const SizedBox(height: AppSpacing.lg),
                           _ReadingAction(book: book, enabled: draft == null),
                           const SizedBox(height: AppSpacing.md),
+                          _BookAnnotationsCard(book: book, enabled: draft == null),
+                          const SizedBox(height: AppSpacing.md),
                           const Divider(),
                           const SizedBox(height: AppSpacing.md),
                           InlineBookLabels(
@@ -425,34 +435,68 @@ class _BookIdentity extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final l10n = AppLocalizations.of(context)!;
+    final draft = this.draft;
+
     return LayoutBuilder(
       builder: (context, constraints) {
-        final compact = constraints.maxWidth < 480;
-        final coverWidth = compact ? 104.0 : 124.0;
-        final stacked =
-            constraints.maxWidth <
-            coverWidth +
-                AppSpacing.md +
-                MediaQuery.textScalerOf(context).scale(160);
-        final cover = SizedBox(
-          width: coverWidth,
-          child: BookCover(book: book),
+        final compact = constraints.maxWidth < 520;
+        final coverWidth = draft != null
+            ? (compact ? 104.0 : 124.0)
+            : (compact ? 152.0 : 168.0);
+        final cover = DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            boxShadow: [
+              BoxShadow(
+                color: colors.shadow.withValues(alpha: 0.16),
+                blurRadius: 20,
+                offset: const Offset(0, 8),
+              ),
+            ],
+          ),
+          child: SizedBox(width: coverWidth, child: BookCover(book: book)),
         );
-        final titleStyle = compact && !stacked
+        final titleStyle = compact && draft != null
             ? theme.textTheme.titleLarge
             : theme.textTheme.headlineMedium;
         final authorStyle = theme.textTheme.bodyLarge?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
+          color: colors.onSurfaceVariant,
         );
-        final draft = this.draft;
+        final stacked =
+            draft != null
+                ? constraints.maxWidth <
+                    coverWidth +
+                        AppSpacing.md +
+                        MediaQuery.textScalerOf(context).scale(160)
+                : compact;
+        final format = book.format.trim().toUpperCase();
+        final pages = book.pageCount > 0
+            ? l10n.bookPageCountCompact(
+                NumberFormat.decimalPattern(l10n.localeName).format(
+                  book.pageCount,
+                ),
+              )
+            : null;
+        final summary = [
+          if (format.isNotEmpty) format,
+          if (pages != null) pages,
+        ].join(' · ');
+
         final identity = Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+          crossAxisAlignment: draft == null && stacked
+              ? CrossAxisAlignment.center
+              : CrossAxisAlignment.stretch,
           children: [
             if (draft == null)
               Semantics(
                 header: true,
-                child: Text(book.title, style: titleStyle),
+                child: Text(
+                  book.title,
+                  style: titleStyle,
+                  textAlign: stacked ? TextAlign.center : TextAlign.start,
+                ),
               )
             else
               TextFormField(
@@ -468,9 +512,13 @@ class _BookIdentity extends StatelessWidget {
                 minLines: 1,
                 maxLines: 3,
               ),
-            const SizedBox(height: AppSpacing.sm),
+            const SizedBox(height: AppSpacing.xs),
             if (draft == null)
-              Text(bookAuthorLabel(book.author, l10n), style: authorStyle)
+              Text(
+                bookAuthorLabel(book.author, l10n),
+                style: authorStyle,
+                textAlign: stacked ? TextAlign.center : TextAlign.start,
+              )
             else
               TextFormField(
                 initialValue: draft.author,
@@ -484,25 +532,61 @@ class _BookIdentity extends StatelessWidget {
                 textCapitalization: TextCapitalization.words,
                 textInputAction: TextInputAction.done,
               ),
+            if (draft == null && summary.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                summary,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+                textAlign: stacked ? TextAlign.center : TextAlign.start,
+              ),
+            ],
           ],
         );
-        if (stacked) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              cover,
-              const SizedBox(height: AppSpacing.md),
-              identity,
-            ],
-          );
-        }
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            cover,
-            const SizedBox(width: AppSpacing.md),
-            Expanded(child: identity),
-          ],
+
+        final body = stacked
+            ? Column(
+                crossAxisAlignment: draft == null
+                    ? CrossAxisAlignment.center
+                    : CrossAxisAlignment.start,
+                children: [
+                  cover,
+                  const SizedBox(height: AppSpacing.md),
+                  identity,
+                ],
+              )
+            : Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  cover,
+                  const SizedBox(width: AppSpacing.lg),
+                  Expanded(child: identity),
+                ],
+              );
+
+        if (draft != null) return body;
+
+        return AppSurface(
+          color: colors.surfaceContainerLow,
+          radius: AppRadius.lg,
+          padding: EdgeInsets.zero,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  colors.primaryContainer.withValues(alpha: 0.28),
+                  colors.surfaceContainerLow.withValues(alpha: 0),
+                ],
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              child: body,
+            ),
+          ),
         );
       },
     );
@@ -519,8 +603,11 @@ class _ReadingAction extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final progress = ref.watch(readingProgressControllerProvider(book.id));
     final isFavorite = ref.watch(isBookFavoriteProvider(book.id));
+    final status = ref.watch(effectiveBookStatusProvider(book.id));
+    final collections = ref.watch(bookCollectionsForBookProvider(book.id));
     final progressValue = progress.valueOrNull;
     final savedPercentage = progressValue?.percentage;
     final percentage = savedPercentage?.isFinite == true
@@ -543,11 +630,9 @@ class _ReadingAction extends ConsumerWidget {
         : pageLabels.full.isEmpty
         ? percentLabel
         : '${pageLabels.full} · $percentLabel';
-    final status = isRead
-        ? l10n.bookReadStatus
-        : percentage > 0
-        ? l10n.libraryInProgress
-        : l10n.libraryUnread;
+    final statusLabel = bookReadingStatusLabel(status, l10n);
+    final statusColor = bookReadingStatusColor(status, colors);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -578,11 +663,11 @@ class _ReadingAction extends ConsumerWidget {
                     : l10n.bookAddFavorite,
                 style: IconButton.styleFrom(
                   backgroundColor: isFavorite
-                      ? theme.colorScheme.primaryContainer
-                      : theme.colorScheme.surfaceContainerHigh,
+                      ? colors.primaryContainer
+                      : colors.surfaceContainerHigh,
                   foregroundColor: isFavorite
-                      ? theme.colorScheme.primary
-                      : theme.colorScheme.onSurfaceVariant,
+                      ? colors.primary
+                      : colors.onSurfaceVariant,
                 ),
                 onPressed: enabled
                     ? () => setBookFavorite(context, ref, book.id, !isFavorite)
@@ -601,9 +686,7 @@ class _ReadingAction extends ConsumerWidget {
         if (progress.hasError)
           Text(
             l10n.errorLoadingProgress,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.error,
-            ),
+            style: theme.textTheme.bodySmall?.copyWith(color: colors.error),
           )
         else if (progress.isLoading && !progress.hasValue)
           LinearProgressIndicator(
@@ -617,17 +700,15 @@ class _ReadingAction extends ConsumerWidget {
             runSpacing: AppSpacing.xs,
             children: [
               Text(
-                status,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
+                statusLabel,
+                style: theme.textTheme.bodySmall?.copyWith(color: statusColor),
               ),
               Text(
                 progressLabel,
                 key: const ValueKey('book-detail-progress-label'),
                 textDirection: TextDirection.ltr,
                 style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurface,
+                  color: colors.onSurface,
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
@@ -637,8 +718,8 @@ class _ReadingAction extends ConsumerWidget {
           LinearProgressIndicator(
             value: percentage / 100,
             minHeight: 2,
-            color: theme.colorScheme.onSurfaceVariant,
-            backgroundColor: theme.colorScheme.surfaceContainerHighest,
+            color: colors.primary,
+            backgroundColor: colors.surfaceContainerHighest,
             semanticsLabel: l10n.libraryReadingProgress,
             semanticsValue: '${percentage.floor()}',
           ),
@@ -663,8 +744,233 @@ class _ReadingAction extends ConsumerWidget {
             label: Text(isRead ? l10n.bookUnmarkRead : l10n.bookMarkRead),
           ),
         ),
+        const SizedBox(height: AppSpacing.md),
+        AppSurface(
+          color: colors.surfaceContainerLow,
+          radius: AppRadius.md,
+          padding: const EdgeInsets.all(AppSpacing.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              InkWell(
+                borderRadius: BorderRadius.circular(AppRadius.sm),
+                onTap: enabled
+                    ? () => showBookStatusAndListsSheet(context, book)
+                    : null,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+                  child: Row(
+                    children: [
+                      Icon(
+                        bookReadingStatusIcon(status),
+                        size: 20,
+                        color: statusColor,
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              l10n.bookStatusLabel,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                            Text(
+                              statusLabel,
+                              key: const ValueKey('book-detail-status-label'),
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                color: statusColor,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(
+                        Icons.unfold_more_rounded,
+                        size: 18,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  for (final collection in collections)
+                    InputChip(
+                      avatar: const Icon(Icons.playlist_play_rounded, size: 16),
+                      label: Text(collection.name),
+                      onPressed: enabled
+                          ? () => showBookStatusAndListsSheet(context, book)
+                          : null,
+                      onDeleted: enabled
+                          ? () => ref
+                                .read(bookCollectionsProvider.notifier)
+                                .toggleBook(collection.id, book.id)
+                          : null,
+                    ),
+                  ActionChip(
+                    avatar: const Icon(Icons.add, size: 16),
+                    label: Text(l10n.bookAddToList),
+                    onPressed: enabled
+                        ? () => showBookStatusAndListsSheet(context, book)
+                        : null,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
       ],
     );
+  }
+}
+
+class _BookAnnotationsCard extends ConsumerWidget {
+  const _BookAnnotationsCard({required this.book, required this.enabled});
+
+  final BookDto book;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final bookmarks = getIt.isRegistered<BookmarksLocalRepository>()
+        ? ref.watch(bookmarksControllerProvider(book.id)).valueOrNull ??
+              const <BookmarkDto>[]
+        : const <BookmarkDto>[];
+    final highlights = getIt.isRegistered<HighlightsLocalRepository>()
+        ? ref.watch(highlightsControllerProvider(book.id)).valueOrNull ??
+              const <HighlightDto>[]
+        : const <HighlightDto>[];
+
+    return AppSurface(
+      color: colors.surfaceContainerLow,
+      radius: AppRadius.md,
+      padding: const EdgeInsets.all(AppSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  l10n.bookNotesAndBookmarks,
+                  style: theme.textTheme.titleMedium,
+                ),
+              ),
+              if (bookmarks.isNotEmpty || highlights.isNotEmpty)
+                IconButton(
+                  tooltip: l10n.readBook,
+                  onPressed: enabled
+                      ? () => context.push('/reader', extra: book)
+                      : null,
+                  icon: const Icon(Icons.arrow_forward_rounded, size: 20),
+                ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Wrap(
+            spacing: AppSpacing.md,
+            runSpacing: AppSpacing.xs,
+            children: [
+              AppMetadata(
+                icon: Icons.bookmark_outline,
+                label: l10n.bookBookmarksCount(bookmarks.length),
+              ),
+              AppMetadata(
+                icon: Icons.format_quote_outlined,
+                label: l10n.bookHighlightsCount(highlights.length),
+              ),
+            ],
+          ),
+          if (bookmarks.isEmpty && highlights.isEmpty) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              l10n.bookNoAnnotationsHint,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+          ] else ...[
+            const SizedBox(height: AppSpacing.sm),
+            for (final highlight in highlights.take(2))
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.xs),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                  onTap: enabled
+                      ? () => context.push('/reader', extra: book)
+                      : null,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.compact,
+                      vertical: AppSpacing.sm,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colors.surfaceContainer,
+                      borderRadius: BorderRadius.circular(AppRadius.sm),
+                      border: Border(
+                        left: BorderSide(
+                          color: _parseHighlightColor(
+                            highlight.color,
+                            colors.primary,
+                          ),
+                          width: 3,
+                        ),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          highlight.text,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurface,
+                          ),
+                        ),
+                        if (highlight.note?.trim().isNotEmpty == true) ...[
+                          const SizedBox(height: AppSpacing.xs),
+                          Text(
+                            highlight.note!.trim(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Color _parseHighlightColor(String raw, Color fallback) {
+    final hex = raw.trim().replaceFirst('#', '');
+    if (hex.length == 6) {
+      final value = int.tryParse('FF$hex', radix: 16);
+      if (value != null) return Color(value);
+    } else if (hex.length == 8) {
+      final value = int.tryParse(hex, radix: 16);
+      if (value != null) return Color(value);
+    }
+    return fallback;
   }
 }
 

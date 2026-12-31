@@ -5,7 +5,6 @@ import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_components.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../search/presentation/zlibrary_mirrors_screen.dart';
-import '../../search/presentation/anna_access_screen.dart';
 import '../domain/discover_content_providers.dart';
 import '../domain/discover_source.dart';
 import 'discover_search_screen.dart';
@@ -82,16 +81,6 @@ class _DiscoverSourceScreenState extends ConsumerState<DiscoverSourceScreen> {
               ),
             ),
             actions: [
-              if (source.kind == DiscoverSourceKind.anna)
-                IconButton(
-                  onPressed: () => Navigator.of(context).push<void>(
-                    MaterialPageRoute(builder: (_) => const AnnaAccessScreen()),
-                  ),
-                  icon: Semantics(
-                    label: l10n.annaSessionTitle,
-                    child: const Icon(Icons.key_outlined),
-                  ),
-                ),
               if (source.kind == DiscoverSourceKind.zlibrary)
                 IconButton(
                   onPressed: () => Navigator.of(context).push<void>(

@@ -1,6 +1,6 @@
 import 'package:zlibrary_api/zlibrary_api.dart';
 
-enum SearchResultSource { anna, zlibrary }
+enum SearchResultSource { zlibrary }
 
 class SearchResultItem {
   final String id;

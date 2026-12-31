@@ -3210,6 +3210,156 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Technical details'**
   String get zLibraryLoginErrorDetails;
+
+  /// No description provided for @openExternalBookError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open the selected book file.'**
+  String get openExternalBookError;
+
+  /// No description provided for @bookStatusLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Reading status'**
+  String get bookStatusLabel;
+
+  /// No description provided for @bookStatusUnread.
+  ///
+  /// In en, this message translates to:
+  /// **'Not started'**
+  String get bookStatusUnread;
+
+  /// No description provided for @bookStatusPlanned.
+  ///
+  /// In en, this message translates to:
+  /// **'Planned'**
+  String get bookStatusPlanned;
+
+  /// No description provided for @bookStatusReading.
+  ///
+  /// In en, this message translates to:
+  /// **'Reading'**
+  String get bookStatusReading;
+
+  /// No description provided for @bookStatusOnHold.
+  ///
+  /// In en, this message translates to:
+  /// **'On hold'**
+  String get bookStatusOnHold;
+
+  /// No description provided for @bookStatusCompleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Completed'**
+  String get bookStatusCompleted;
+
+  /// No description provided for @bookStatusDropped.
+  ///
+  /// In en, this message translates to:
+  /// **'Dropped'**
+  String get bookStatusDropped;
+
+  /// No description provided for @bookStatusAndLists.
+  ///
+  /// In en, this message translates to:
+  /// **'Status & lists'**
+  String get bookStatusAndLists;
+
+  /// No description provided for @bookStatusSaveError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not update reading status.'**
+  String get bookStatusSaveError;
+
+  /// No description provided for @bookListsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Lists'**
+  String get bookListsTitle;
+
+  /// No description provided for @bookListsEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No lists yet. Create one to group books your way.'**
+  String get bookListsEmpty;
+
+  /// No description provided for @bookAddToList.
+  ///
+  /// In en, this message translates to:
+  /// **'Add to list'**
+  String get bookAddToList;
+
+  /// No description provided for @bookCreateList.
+  ///
+  /// In en, this message translates to:
+  /// **'New list'**
+  String get bookCreateList;
+
+  /// No description provided for @bookCreateListHint.
+  ///
+  /// In en, this message translates to:
+  /// **'List name'**
+  String get bookCreateListHint;
+
+  /// No description provided for @bookListRename.
+  ///
+  /// In en, this message translates to:
+  /// **'Rename list'**
+  String get bookListRename;
+
+  /// No description provided for @bookListDelete.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete list'**
+  String get bookListDelete;
+
+  /// No description provided for @bookListDeleteConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete list “{name}”? Books in your library will stay.'**
+  String bookListDeleteConfirm(String name);
+
+  /// No description provided for @bookListSaveError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not update lists.'**
+  String get bookListSaveError;
+
+  /// No description provided for @bookListNameExists.
+  ///
+  /// In en, this message translates to:
+  /// **'A list with this name already exists.'**
+  String get bookListNameExists;
+
+  /// No description provided for @bookNotesAndBookmarks.
+  ///
+  /// In en, this message translates to:
+  /// **'Bookmarks & highlights'**
+  String get bookNotesAndBookmarks;
+
+  /// No description provided for @bookBookmarksCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{No bookmarks} =1{1 bookmark} other{{count} bookmarks}}'**
+  String bookBookmarksCount(int count);
+
+  /// No description provided for @bookHighlightsCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{No highlights} =1{1 highlight} other{{count} highlights}}'**
+  String bookHighlightsCount(int count);
+
+  /// No description provided for @bookNoAnnotationsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Bookmarks and highlights made while reading will appear here.'**
+  String get bookNoAnnotationsHint;
+
+  /// No description provided for @libraryClearListFilter.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear list filter'**
+  String get libraryClearListFilter;
 }
 
 class _AppLocalizationsDelegate
