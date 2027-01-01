@@ -24,6 +24,7 @@ import 'package:lira/features/books/presentation/book_export.dart';
 import 'package:lira/features/books/presentation/library_screen.dart';
 import 'package:lira/features/books/presentation/open_library_dialog.dart';
 import 'package:lira/features/books/presentation/widgets/book_card.dart';
+import 'package:lira/features/books/presentation/widgets/book_cover.dart';
 import 'package:lira/features/progress/data/repositories/reading_progress_local_repository.dart';
 import 'package:lira/features/progress/domain/models/reading_progress_dto.dart';
 import 'package:lira/features/progress/domain/providers/reading_progress_provider.dart';
@@ -1124,6 +1125,7 @@ void main() {
 
       // Add a genre directly via + and confirm without entering edit mode.
       await tester.ensureVisible(control('book-genres', 'inline-label-add'));
+      await tester.pump();
       await tester.tap(control('book-genres', 'inline-label-add'));
       await tester.pumpAndSettle();
       await tester.enterText(
@@ -1388,6 +1390,65 @@ void main() {
             .data,
         '${l10n.bookPageCountCompact('≈${counts.format(1234)}')} · 0,0%',
       );
+    },
+  );
+
+  testLibraryWidgets(
+    'details hero card smoothly collapses into a pinned compact bar on scroll',
+    (tester) async {
+      final book = (await getIt<BooksLocalRepository>().getBookById('1'))!;
+      await mount(
+        tester,
+        size: const Size(390, 680),
+        home: BookDetailScreen(book: book),
+      );
+
+      final coverFinder = find.byType(BookCover);
+      final pinnedHeaderText = find.byKey(
+        const ValueKey('book-detail-pinned-header'),
+      );
+      final scrollable = find.byType(Scrollable);
+
+      expect(tester.getSize(coverFinder).width, closeTo(152.0, 0.5));
+      expect(pinnedHeaderText, findsNothing);
+
+      // Scroll partway through the collapse range: cover shrinks smoothly.
+      await tester.drag(scrollable, const Offset(0, -140));
+      await tester.pump();
+      final midWidth = tester.getSize(coverFinder).width;
+      expect(midWidth, greaterThan(44.0));
+      expect(midWidth, lessThan(152.0));
+
+      // Scroll fully past collapse threshold: compact pinned bar appears.
+      await tester.drag(scrollable, const Offset(0, -340));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(coverFinder).width, closeTo(44.0, 0.1));
+      expect(pinnedHeaderText, findsOneWidget);
+
+      final pinnedCoverRect = tester.getRect(coverFinder);
+      final pinnedTextRect = tester.getRect(pinnedHeaderText);
+      expect(pinnedCoverRect.left, lessThan(pinnedTextRect.left));
+      expect(
+        find.descendant(
+          of: pinnedHeaderText,
+          matching: find.text(book.title),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: pinnedHeaderText,
+          matching: find.text(book.author),
+        ),
+        findsOneWidget,
+      );
+
+      // Further scrolling keeps the compact bar pinned at the exact same spot.
+      await tester.drag(scrollable, const Offset(0, -120));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(coverFinder), pinnedCoverRect);
+      expect(tester.getRect(pinnedHeaderText), pinnedTextRect);
+      expect(tester.takeException(), isNull);
     },
   );
 }

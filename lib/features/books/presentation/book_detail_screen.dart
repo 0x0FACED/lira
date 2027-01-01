@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+import 'dart:ui' show lerpDouble;
+
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -154,6 +157,190 @@ class _BookDetailScreenState extends ConsumerState<BookDetailScreen> {
     }
   }
 
+  List<Widget> _buildDetailSections({
+    required BookDto book,
+    required _BookDraft? draft,
+    required BookOrganization organization,
+    required AppLocalizations l10n,
+  }) {
+    final editing = draft != null;
+    return [
+      _ReadingAction(book: book, enabled: !editing),
+      const SizedBox(height: AppSpacing.md),
+      _BookAnnotationsCard(book: book, enabled: !editing),
+      const SizedBox(height: AppSpacing.md),
+      const Divider(),
+      const SizedBox(height: AppSpacing.md),
+      InlineBookLabels(
+        key: const ValueKey('book-genres'),
+        title: l10n.bookGenres,
+        addLabelTooltip: l10n.bookAddGenre,
+        initialLabels: editing
+            ? draft.originalLabels.genres
+            : organization.genres,
+        enabled: !_saving,
+        readOnlyChips: !editing,
+        onChanged: editing ? (genres) => draft.genres = genres : null,
+        onCommit: editing
+            ? null
+            : (genres) => _commitInlineLabels(book.id, genres: genres),
+      ),
+      const SizedBox(height: AppSpacing.compact),
+      InlineBookLabels(
+        key: const ValueKey('book-tags'),
+        title: l10n.bookTags,
+        addLabelTooltip: l10n.bookAddTag,
+        initialLabels: editing
+            ? draft.originalLabels.tags
+            : organization.tags,
+        enabled: !_saving,
+        readOnlyChips: !editing,
+        normalizeLabels: normalizeBookTags,
+        onChanged: editing ? (tags) => draft.tags = tags : null,
+        onCommit: editing
+            ? null
+            : (tags) => _commitInlineLabels(book.id, tags: tags),
+      ),
+      const SizedBox(height: AppSpacing.md),
+      const Divider(),
+      const SizedBox(height: AppSpacing.md),
+      _FileMetadata(book: book),
+    ];
+  }
+
+  _BookIdentityHeaderDelegate _buildBookHeaderDelegate({
+    required BuildContext context,
+    required BookDto book,
+    required double maxWidth,
+    required double gutter,
+  }) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final l10n = AppLocalizations.of(context)!;
+    final textScaler = MediaQuery.textScalerOf(context);
+    final textDirection = Directionality.of(context);
+    final defaultStyle = DefaultTextStyle.of(context).style;
+    final cardWidth = math.max(0.0, maxWidth - 2 * gutter);
+    final compact = cardWidth < 520;
+
+    final authorLabel = bookAuthorLabel(book.author, l10n);
+    final summary = _bookIdentitySummary(book, l10n);
+
+    final expandedTitleStyle = theme.textTheme.headlineMedium;
+    final expandedAuthorStyle = theme.textTheme.bodyLarge?.copyWith(
+      color: colors.onSurfaceVariant,
+    );
+    final expandedSummaryStyle = theme.textTheme.labelMedium?.copyWith(
+      color: colors.onSurfaceVariant,
+    );
+
+    final collapsedTitleStyle = theme.textTheme.titleMedium;
+    final collapsedAuthorStyle = theme.textTheme.bodySmall?.copyWith(
+      color: colors.onSurfaceVariant,
+    );
+    final collapsedSummaryStyle = theme.textTheme.labelSmall?.copyWith(
+      color: colors.onSurfaceVariant,
+    );
+
+    double measure(
+      String text,
+      TextStyle? style,
+      double width,
+      int maxLines,
+    ) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: defaultStyle.merge(style)),
+        maxLines: maxLines,
+        textDirection: textDirection,
+        textScaler: textScaler,
+        ellipsis: '…',
+      )..layout(maxWidth: math.max(0.0, width));
+      return painter.height.ceilToDouble();
+    }
+
+    final expandedCoverWidth = compact ? 152.0 : 168.0;
+    final expandedCoverHeight = expandedCoverWidth / BookCover.aspectRatio;
+    final expandedTextWidth = compact
+        ? cardWidth
+        : math.max(0.0, cardWidth - expandedCoverWidth - AppSpacing.lg);
+    final expandedTitleH = measure(
+      book.title,
+      expandedTitleStyle,
+      expandedTextWidth,
+      4,
+    );
+    final expandedAuthorH = measure(
+      authorLabel,
+      expandedAuthorStyle,
+      expandedTextWidth,
+      2,
+    );
+    final expandedSummaryH = summary.isEmpty
+        ? 0.0
+        : AppSpacing.sm +
+              measure(summary, expandedSummaryStyle, expandedTextWidth, 1);
+    final expandedTextH =
+        expandedTitleH + AppSpacing.xs + expandedAuthorH + expandedSummaryH;
+    final expandedCardH = compact
+        ? expandedCoverHeight + AppSpacing.md + expandedTextH
+        : math.max(expandedCoverHeight, expandedTextH);
+
+    const collapsedCoverWidth = 44.0;
+    final collapsedCoverHeight = collapsedCoverWidth / BookCover.aspectRatio;
+    const collapsedGap = AppSpacing.compact;
+    final collapsedTextWidth = math.max(
+      0.0,
+      cardWidth - collapsedCoverWidth - collapsedGap,
+    );
+    final collapsedTitleH = measure(
+      book.title,
+      collapsedTitleStyle,
+      collapsedTextWidth,
+      1,
+    );
+    final collapsedAuthorH = measure(
+      authorLabel,
+      collapsedAuthorStyle,
+      collapsedTextWidth,
+      1,
+    );
+    final collapsedSummaryH = summary.isEmpty
+        ? 0.0
+        : 2.0 +
+              measure(summary, collapsedSummaryStyle, collapsedTextWidth, 1);
+    final collapsedTextH =
+        collapsedTitleH + 2.0 + collapsedAuthorH + collapsedSummaryH;
+    final collapsedCardH = math.max(collapsedCoverHeight, collapsedTextH);
+
+    return _BookIdentityHeaderDelegate(
+      book: book,
+      authorLabel: authorLabel,
+      summary: summary,
+      gutter: gutter,
+      cardWidth: cardWidth,
+      compact: compact,
+      expandedCardH: expandedCardH,
+      collapsedCardH: collapsedCardH,
+      expandedCoverWidth: expandedCoverWidth,
+      expandedCoverHeight: expandedCoverHeight,
+      collapsedCoverWidth: collapsedCoverWidth,
+      collapsedCoverHeight: collapsedCoverHeight,
+      expandedTextWidth: expandedTextWidth,
+      expandedTextH: expandedTextH,
+      collapsedTextH: collapsedTextH,
+      expandedTitleStyle: expandedTitleStyle,
+      expandedAuthorStyle: expandedAuthorStyle,
+      expandedSummaryStyle: expandedSummaryStyle,
+      collapsedTitleStyle: collapsedTitleStyle,
+      collapsedAuthorStyle: collapsedAuthorStyle,
+      collapsedSummaryStyle: collapsedSummaryStyle,
+      scaffoldBackgroundColor: theme.scaffoldBackgroundColor,
+      colorScheme: colors,
+      textScaler: textScaler,
+      localeName: l10n.localeName,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -168,6 +355,12 @@ class _BookDetailScreenState extends ConsumerState<BookDetailScreen> {
       AppSpacing.md,
       gutter,
       AppSpacing.lg,
+    );
+    final detailSections = _buildDetailSections(
+      book: book,
+      draft: draft,
+      organization: organization,
+      l10n: l10n,
     );
 
     return PopScope(
@@ -320,80 +513,64 @@ class _BookDetailScreenState extends ConsumerState<BookDetailScreen> {
                           ),
                   ),
                   Expanded(
-                    child: SingleChildScrollView(
-                      padding: padding,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _BookIdentity(
-                            book: book,
-                            draft: draft,
-                            saving: _saving,
-                          ),
-                          if (_saveFailed) ...[
-                            const SizedBox(height: AppSpacing.sm),
-                            Semantics(
-                              liveRegion: true,
-                              child: Text(
-                                l10n.bookEditError,
-                                style: TextStyle(
-                                  color: theme.colorScheme.error,
+                    child: draft != null
+                        ? SingleChildScrollView(
+                            padding: padding,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                _BookIdentity(
+                                  book: book,
+                                  draft: draft,
+                                  saving: _saving,
                                 ),
-                              ),
+                                if (_saveFailed) ...[
+                                  const SizedBox(height: AppSpacing.sm),
+                                  Semantics(
+                                    liveRegion: true,
+                                    child: Text(
+                                      l10n.bookEditError,
+                                      style: TextStyle(
+                                        color: theme.colorScheme.error,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: AppSpacing.lg),
+                                ...detailSections,
+                              ],
                             ),
-                          ],
-                          const SizedBox(height: AppSpacing.lg),
-                          _ReadingAction(book: book, enabled: draft == null),
-                          const SizedBox(height: AppSpacing.md),
-                          _BookAnnotationsCard(book: book, enabled: draft == null),
-                          const SizedBox(height: AppSpacing.md),
-                          const Divider(),
-                          const SizedBox(height: AppSpacing.md),
-                          InlineBookLabels(
-                            key: const ValueKey('book-genres'),
-                            title: l10n.bookGenres,
-                            addLabelTooltip: l10n.bookAddGenre,
-                            initialLabels: draft != null
-                                ? draft.originalLabels.genres
-                                : organization.genres,
-                            enabled: !_saving,
-                            readOnlyChips: draft == null,
-                            onChanged: draft == null
-                                ? null
-                                : (genres) => draft.genres = genres,
-                            onCommit: draft == null
-                                ? (genres) => _commitInlineLabels(
-                                    book.id,
-                                    genres: genres,
-                                  )
-                                : null,
+                          )
+                        : LayoutBuilder(
+                            builder: (context, constraints) => CustomScrollView(
+                              slivers: [
+                                SliverPersistentHeader(
+                                  pinned: true,
+                                  delegate: _buildBookHeaderDelegate(
+                                    context: context,
+                                    book: book,
+                                    maxWidth: constraints.maxWidth,
+                                    gutter: gutter,
+                                  ),
+                                ),
+                                SliverToBoxAdapter(
+                                  child: Padding(
+                                    padding: EdgeInsets.fromLTRB(
+                                      gutter,
+                                      AppSpacing.md,
+                                      gutter,
+                                      AppSpacing.lg,
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: detailSections,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                          const SizedBox(height: AppSpacing.compact),
-                          InlineBookLabels(
-                            key: const ValueKey('book-tags'),
-                            title: l10n.bookTags,
-                            addLabelTooltip: l10n.bookAddTag,
-                            initialLabels: draft != null
-                                ? draft.originalLabels.tags
-                                : organization.tags,
-                            enabled: !_saving,
-                            readOnlyChips: draft == null,
-                            normalizeLabels: normalizeBookTags,
-                            onChanged: draft == null
-                                ? null
-                                : (tags) => draft.tags = tags,
-                            onCommit: draft == null
-                                ? (tags) =>
-                                      _commitInlineLabels(book.id, tags: tags)
-                                : null,
-                          ),
-                          const SizedBox(height: AppSpacing.md),
-                          const Divider(),
-                          const SizedBox(height: AppSpacing.md),
-                          _FileMetadata(book: book),
-                        ],
-                      ),
-                    ),
                   ),
                 ],
               ),
@@ -419,6 +596,297 @@ class _BookDetailScreenState extends ConsumerState<BookDetailScreen> {
       ).showSnackBar(SnackBar(content: Text(l10n.bookDeleteError)));
     }
   }
+}
+
+String _bookIdentitySummary(BookDto book, AppLocalizations l10n) {
+  final format = book.format.trim().toUpperCase();
+  final pages = book.pageCount > 0
+      ? l10n.bookPageCountCompact(
+          NumberFormat.decimalPattern(l10n.localeName).format(book.pageCount),
+        )
+      : null;
+  return [if (format.isNotEmpty) format, if (pages != null) pages].join(' · ');
+}
+
+class _BookIdentityHeaderDelegate extends SliverPersistentHeaderDelegate {
+  _BookIdentityHeaderDelegate({
+    required this.book,
+    required this.authorLabel,
+    required this.summary,
+    required this.gutter,
+    required this.cardWidth,
+    required this.compact,
+    required this.expandedCardH,
+    required this.collapsedCardH,
+    required this.expandedCoverWidth,
+    required this.expandedCoverHeight,
+    required this.collapsedCoverWidth,
+    required this.collapsedCoverHeight,
+    required this.expandedTextWidth,
+    required this.expandedTextH,
+    required this.collapsedTextH,
+    required this.expandedTitleStyle,
+    required this.expandedAuthorStyle,
+    required this.expandedSummaryStyle,
+    required this.collapsedTitleStyle,
+    required this.collapsedAuthorStyle,
+    required this.collapsedSummaryStyle,
+    required this.scaffoldBackgroundColor,
+    required this.colorScheme,
+    required this.textScaler,
+    required this.localeName,
+  });
+
+  final BookDto book;
+  final String authorLabel;
+  final String summary;
+  final double gutter;
+  final double cardWidth;
+  final bool compact;
+  final double expandedCardH;
+  final double collapsedCardH;
+  final double expandedCoverWidth;
+  final double expandedCoverHeight;
+  final double collapsedCoverWidth;
+  final double collapsedCoverHeight;
+  final double expandedTextWidth;
+  final double expandedTextH;
+  final double collapsedTextH;
+  final TextStyle? expandedTitleStyle;
+  final TextStyle? expandedAuthorStyle;
+  final TextStyle? expandedSummaryStyle;
+  final TextStyle? collapsedTitleStyle;
+  final TextStyle? collapsedAuthorStyle;
+  final TextStyle? collapsedSummaryStyle;
+  final Color scaffoldBackgroundColor;
+  final ColorScheme colorScheme;
+  final TextScaler textScaler;
+  final String localeName;
+
+  static const _topOuterExpanded = AppSpacing.md;
+  static const _topOuterCollapsed = AppSpacing.sm;
+  static const _bottomOuter = AppSpacing.sm;
+  static const _collapsedGap = AppSpacing.compact;
+
+  @override
+  double get minExtent => _topOuterCollapsed + collapsedCardH + _bottomOuter;
+
+  @override
+  double get maxExtent => math.max(
+    minExtent + 1.0,
+    _topOuterExpanded + expandedCardH + _bottomOuter,
+  );
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    final range = math.max(1.0, maxExtent - minExtent);
+    final t = (shrinkOffset / range).clamp(0.0, 1.0);
+    final headerH = math.max(minExtent, maxExtent - shrinkOffset);
+    final topOuter = lerpDouble(_topOuterExpanded, _topOuterCollapsed, t)!;
+    final contentH = math.max(0.0, headerH - topOuter - _bottomOuter);
+
+    final expandedCoverRect = compact
+        ? Rect.fromLTWH(
+            (cardWidth - expandedCoverWidth) / 2,
+            0,
+            expandedCoverWidth,
+            expandedCoverHeight,
+          )
+        : Rect.fromLTWH(
+            0,
+            (expandedCardH - expandedCoverHeight) / 2,
+            expandedCoverWidth,
+            expandedCoverHeight,
+          );
+    final collapsedCoverRect = Rect.fromLTWH(
+      0,
+      (collapsedCardH - collapsedCoverHeight) / 2,
+      collapsedCoverWidth,
+      collapsedCoverHeight,
+    );
+    final coverRect = Rect.lerp(expandedCoverRect, collapsedCoverRect, t)!;
+
+    final expandedOpacity = (1.0 - t / 0.35).clamp(0.0, 1.0);
+    final collapsedOpacity = ((t - 0.3) / 0.45).clamp(0.0, 1.0);
+    final collapsedReveal = Curves.easeOutCubic.transform(collapsedOpacity);
+
+    final expandedTextTop = compact
+        ? coverRect.bottom + AppSpacing.md
+        : (expandedCardH - expandedTextH) / 2 - 16.0 * t;
+    final expandedTextLeft = compact ? 0.0 : expandedCoverWidth + AppSpacing.lg;
+    const collapsedFinalLeft = 44.0 + _collapsedGap;
+    final collapsedTextLeft = math.max(
+      collapsedFinalLeft,
+      coverRect.right + _collapsedGap,
+    );
+    final collapsedTextWidth = math.max(0.0, cardWidth - collapsedTextLeft);
+    final collapsedTextTop =
+        (collapsedCardH - collapsedTextH) / 2 + 10.0 * (1.0 - collapsedReveal);
+
+    return SizedBox(
+      height: headerH,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: scaffoldBackgroundColor,
+          border: Border(
+            bottom: BorderSide(
+              color: colorScheme.outlineVariant.withValues(alpha: 0.25 * t),
+            ),
+          ),
+        ),
+        child: ClipRect(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(gutter, topOuter, gutter, _bottomOuter),
+            child: SizedBox(
+              height: contentH,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned.fromRect(
+                    rect: coverRect,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(
+                          lerpDouble(AppRadius.md, AppRadius.sm, t)!,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: colorScheme.shadow.withValues(
+                              alpha: lerpDouble(0.16, 0.10, t)!,
+                            ),
+                            blurRadius: lerpDouble(20, 6, t)!,
+                            offset: Offset(0, lerpDouble(8, 2, t)!),
+                          ),
+                        ],
+                      ),
+                      child: BookCover(book: book),
+                    ),
+                  ),
+                  if (expandedOpacity > 0)
+                    Positioned(
+                      left: compact
+                          ? expandedTextLeft
+                          : lerpDouble(
+                              expandedTextLeft,
+                              collapsedFinalLeft,
+                              t * 0.5,
+                            )!,
+                      top: expandedTextTop,
+                      width: expandedTextWidth,
+                      child: Opacity(
+                        opacity: expandedOpacity,
+                        child: Column(
+                          crossAxisAlignment: compact
+                              ? CrossAxisAlignment.center
+                              : CrossAxisAlignment.stretch,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Semantics(
+                              header: true,
+                              child: Text(
+                                book.title,
+                                style: expandedTitleStyle,
+                                maxLines: 4,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: compact
+                                    ? TextAlign.center
+                                    : TextAlign.start,
+                              ),
+                            ),
+                            const SizedBox(height: AppSpacing.xs),
+                            Text(
+                              authorLabel,
+                              style: expandedAuthorStyle,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: compact
+                                  ? TextAlign.center
+                                  : TextAlign.start,
+                            ),
+                            if (summary.isNotEmpty) ...[
+                              const SizedBox(height: AppSpacing.sm),
+                              Text(
+                                summary,
+                                style: expandedSummaryStyle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: compact
+                                    ? TextAlign.center
+                                    : TextAlign.start,
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  if (collapsedOpacity > 0)
+                    Positioned(
+                      key: const ValueKey('book-detail-pinned-header'),
+                      left: collapsedTextLeft,
+                      top: collapsedTextTop,
+                      width: collapsedTextWidth,
+                      child: Opacity(
+                        opacity: collapsedOpacity,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Semantics(
+                              header: true,
+                              child: Text(
+                                book.title,
+                                style: collapsedTitleStyle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              authorLabel,
+                              style: collapsedAuthorStyle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            if (summary.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                summary,
+                                style: collapsedSummaryStyle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  bool shouldRebuild(covariant _BookIdentityHeaderDelegate oldDelegate) =>
+      book != oldDelegate.book ||
+      authorLabel != oldDelegate.authorLabel ||
+      summary != oldDelegate.summary ||
+      gutter != oldDelegate.gutter ||
+      cardWidth != oldDelegate.cardWidth ||
+      compact != oldDelegate.compact ||
+      expandedCardH != oldDelegate.expandedCardH ||
+      collapsedCardH != oldDelegate.collapsedCardH ||
+      scaffoldBackgroundColor != oldDelegate.scaffoldBackgroundColor ||
+      colorScheme != oldDelegate.colorScheme ||
+      textScaler != oldDelegate.textScaler ||
+      localeName != oldDelegate.localeName;
 }
 
 class _BookIdentity extends StatelessWidget {
@@ -471,18 +939,7 @@ class _BookIdentity extends StatelessWidget {
                         AppSpacing.md +
                         MediaQuery.textScalerOf(context).scale(160)
                 : compact;
-        final format = book.format.trim().toUpperCase();
-        final pages = book.pageCount > 0
-            ? l10n.bookPageCountCompact(
-                NumberFormat.decimalPattern(l10n.localeName).format(
-                  book.pageCount,
-                ),
-              )
-            : null;
-        final summary = [
-          if (format.isNotEmpty) format,
-          if (pages != null) pages,
-        ].join(' · ');
+        final summary = _bookIdentitySummary(book, l10n);
 
         final identity = Column(
           crossAxisAlignment: draft == null && stacked
@@ -565,29 +1022,7 @@ class _BookIdentity extends StatelessWidget {
                 ],
               );
 
-        if (draft != null) return body;
-
-        return AppSurface(
-          color: colors.surfaceContainerLow,
-          radius: AppRadius.lg,
-          padding: EdgeInsets.zero,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  colors.primaryContainer.withValues(alpha: 0.28),
-                  colors.surfaceContainerLow.withValues(alpha: 0),
-                ],
-              ),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              child: body,
-            ),
-          ),
-        );
+        return body;
       },
     );
   }

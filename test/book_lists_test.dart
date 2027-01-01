@@ -209,6 +209,7 @@ void main() {
 
       final statusFinder = find.byKey(const ValueKey('book-detail-status-label'));
       await tester.ensureVisible(statusFinder);
+      await tester.pump();
       await tester.tap(statusFinder);
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ChoiceChip, l10n.bookStatusPlanned));
